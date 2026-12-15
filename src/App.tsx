@@ -45,6 +45,7 @@ import { SuperAdminPage } from './components/admin/SuperAdminPage.tsx';
 import { SuperAdminBranchBanner } from './components/common/SuperAdminBranchBanner.tsx';
 import { BranchApprovalBanner } from './components/common/BranchApprovalBanner.tsx';
 import { PendingApprovalView } from './components/auth/PendingApprovalView.tsx';
+import { PublicKtaVerifyView } from './components/members/PublicKtaVerifyView.tsx';
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -103,6 +104,10 @@ const AppContent: React.FC = () => {
   const [activeModule, setActiveModule] = useState<string>('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
   const [isNotifOpen, setIsNotifOpen] = useState<boolean>(false);
+  const [ktaVerifyToken, setKtaVerifyToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('kta');
+  });
 
   const [members, setMembers] = useState<Member[]>([]);
   const [alumni, setAlumni] = useState<Alumni[]>([]);
@@ -233,6 +238,24 @@ const AppContent: React.FC = () => {
   const handleMarkAsRead = (id: string) => {
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
   };
+
+  const handleEnterPortalFromKta = () => {
+    setKtaVerifyToken(null);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('kta');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    }
+  };
+
+  if (ktaVerifyToken) {
+    return (
+      <PublicKtaVerifyView
+        ktaQueryToken={ktaVerifyToken}
+        onEnterPortal={handleEnterPortalFromKta}
+      />
+    );
+  }
 
   if (authLoading) {
     return (

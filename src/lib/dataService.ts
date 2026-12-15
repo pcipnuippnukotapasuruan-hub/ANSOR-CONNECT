@@ -154,11 +154,14 @@ export async function seedInitialFirestoreData(): Promise<{ success: boolean; me
       await commitBatchedSets('opportunities', SEED_OPPORTUNITIES);
       await commitBatchedSets('news', SEED_NEWS);
 
+      const seedNow = new Date().toISOString();
       await setDoc(doc(db, 'systemSettings', 'demoConfig'), {
+        id: 'demoConfig',
         demoPurged: false,
         brand: 'ANSOR CONNECT',
         migratedToAnsorPasuruan: true,
         seededAt: serverTimestamp(),
+        updatedAt: seedNow,
       });
 
       return {
@@ -610,62 +613,71 @@ export async function recordAuditLog(log: Omit<AuditLog, 'id' | 'timestamp'>): P
 export async function purgeAllDemoData(
   adminEmail: string
 ): Promise<{ success: boolean; message: string; deletedCount: number }> {
-  try {
-    const collectionsToPurge = [
-      'members',
-      'alumni',
-      'programs',
-      'letters',
-      'dispositions',
-      'talentProfiles',
-      'partners',
-      'opportunities',
-      'news',
-    ];
+  const collectionsToPurge = [
+    'members',
+    'alumni',
+    'programs',
+    'letters',
+    'dispositions',
+    'talentProfiles',
+    'partners',
+    'opportunities',
+    'news',
+  ];
 
-    let totalDeleted = 0;
+  let totalDeleted = 0;
 
-    for (const colName of collectionsToPurge) {
-      const snap = await getDocs(collection(db, colName));
-      if (!snap.empty) {
-        totalDeleted += await commitBatchedDeletes(snap.docs, 400);
-      }
+  for (const colName of collectionsToPurge) {
+    let snap;
+    try {
+      snap = await getDocs(collection(db, colName));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, colName);
     }
 
+    if (snap && !snap.empty) {
+      try {
+        totalDeleted += await commitBatchedDeletes(snap.docs, 400);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, colName);
+      }
+    }
+  }
+
+  try {
+    const now = new Date().toISOString();
     await setDoc(
       doc(db, 'systemSettings', 'demoConfig'),
-      {
+      stripUndefined({
+        id: 'demoConfig',
         demoPurged: true,
-        purgedAt: new Date().toISOString(),
+        brand: 'ANSOR CONNECT',
+        migratedToAnsorPasuruan: true,
+        purgedAt: now,
         purgedBy: adminEmail,
         deletedCount: totalDeleted,
-      },
-      { merge: true }
+        updatedAt: now,
+      })
     );
-
-    await recordAuditLog({
-      userId: auth.currentUser?.uid || 'super-admin',
-      userEmail: adminEmail,
-      action: 'PURGE_ALL_DEMO_DATA',
-      entityType: 'DATABASE',
-      entityId: 'ALL_COLLECTIONS',
-      organizationId: ROOT_ORG_ID,
-      details: `Super Admin mengosongkan ${totalDeleted} dokumen demo transaksional. Database siap untuk data riil Kota Pasuruan.`,
-    });
-
-    return {
-      success: true,
-      message: `Seluruh data demo (${totalDeleted} dokumen) berhasil dihapus bersih. Struktur PC, 4 PAC, dan 34 PR tetap utuh.`,
-      deletedCount: totalDeleted,
-    };
-  } catch (err: any) {
-    handleFirestoreError(err, OperationType.DELETE, 'multiple_collections');
-    return {
-      success: false,
-      message: `Gagal mengosongkan data demo: ${err.message || err}`,
-      deletedCount: 0,
-    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'systemSettings/demoConfig');
   }
+
+  await recordAuditLog({
+    userId: auth.currentUser?.uid || 'super-admin',
+    userEmail: adminEmail,
+    action: 'PURGE_ALL_DEMO_DATA',
+    entityType: 'DATABASE',
+    entityId: 'ALL_COLLECTIONS',
+    organizationId: ROOT_ORG_ID,
+    details: `Super Admin mengosongkan ${totalDeleted} dokumen demo transaksional. Database siap untuk data riil Kota Pasuruan.`,
+  });
+
+  return {
+    success: true,
+    message: `Seluruh data demo (${totalDeleted} dokumen) berhasil dihapus bersih. Struktur PC, 4 PAC, dan 34 PR tetap utuh.`,
+    deletedCount: totalDeleted,
+  };
 }
 
 export async function resetToInitialDemoData(
@@ -691,14 +703,18 @@ export async function resetToInitialDemoData(
     await commitBatchedSets('opportunities', SEED_OPPORTUNITIES);
     await commitBatchedSets('news', SEED_NEWS);
 
+    const now = new Date().toISOString();
     await setDoc(
       doc(db, 'systemSettings', 'demoConfig'),
-      {
+      stripUndefined({
+        id: 'demoConfig',
         demoPurged: false,
-        resetAt: new Date().toISOString(),
+        brand: 'ANSOR CONNECT',
+        migratedToAnsorPasuruan: true,
+        resetAt: now,
         resetBy: adminEmail,
-      },
-      { merge: true }
+        updatedAt: now,
+      })
     );
 
     await recordAuditLog({

@@ -440,15 +440,19 @@ export async function importFullWebsiteData(
     if (backup.data.news) restoredCount += await setDocsInChunks('news', backup.data.news);
     if (backup.data.branchAccounts) restoredCount += await setDocsInChunks('branchAccounts', backup.data.branchAccounts);
 
+    const now = new Date().toISOString();
     await setDoc(
       doc(db, 'systemSettings', 'demoConfig'),
-      {
+      stripUndefined({
+        id: 'demoConfig',
         demoPurged: false,
-        restoredAt: new Date().toISOString(),
+        brand: 'ANSOR CONNECT',
+        migratedToAnsorPasuruan: true,
+        restoredAt: now,
         restoredBy: userEmail,
         restoredTotalCount: restoredCount,
-      },
-      { merge: true }
+        updatedAt: now,
+      })
     );
 
     await recordAuditLog({

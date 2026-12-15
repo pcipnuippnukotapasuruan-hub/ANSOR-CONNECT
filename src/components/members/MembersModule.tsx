@@ -15,6 +15,7 @@ import {
   IdCard,
   X,
   Camera,
+  ScanLine,
 } from 'lucide-react';
 import {
   Member,
@@ -27,7 +28,6 @@ import {
 } from '../../types/index.ts';
 import {
   ANSOR_DEPARTMENTS,
-  ANSOR_LOGO_PATH,
   BANSER_RANK_OPTIONS,
   BANSER_READINESS_STATUSES,
   BANSER_SATUAN_OPTIONS,
@@ -54,6 +54,8 @@ import {
   isBanserMember,
   isRecordInOrgScope,
 } from '../../lib/orgUtils.ts';
+import { DigitalKtaModal } from './DigitalKtaModal.tsx';
+import { KtaQrVerifierModal } from './KtaQrVerifierModal.tsx';
 
 interface MembersModuleProps {
   members: Member[];
@@ -90,6 +92,8 @@ export const MembersModule: React.FC<MembersModuleProps> = ({ members, onRefresh
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingMember, setEditingMember] = useState<Member | null>(null);
   const [detailMember, setDetailMember] = useState<Member | null>(null);
+  const [isVerifierOpen, setIsVerifierOpen] = useState(false);
+  const [verifierInitialInput, setVerifierInitialInput] = useState('');
   const [alumniConvertMember, setAlumniConvertMember] = useState<Member | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -457,8 +461,20 @@ export const MembersModule: React.FC<MembersModuleProps> = ({ members, onRefresh
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() => {
+              setVerifierInitialInput('');
+              setIsVerifierOpen(true);
+            }}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-900 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <ScanLine className="w-4 h-4 text-emerald-700" />
+            <span>Pindai QR KTA</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleExportCSV}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-4 h-4 text-emerald-700" />
             <span>Ekspor CSV</span>
@@ -1265,121 +1281,31 @@ export const MembersModule: React.FC<MembersModuleProps> = ({ members, onRefresh
         </div>
       )}
 
-      {/* Modal Detail KTA Digital */}
-      {detailMember && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden p-6 space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h4 className="font-bold text-slate-900 text-sm">
-                {isBanserMember(detailMember)
-                  ? 'Kartu Tanda Anggota GP ANSOR & BANSER'
-                  : 'Kartu Tanda Anggota (KTA) Digital GP ANSOR'}
-              </h4>
-              <button
-                type="button"
-                aria-label="Tutup"
-                onClick={() => setDetailMember(null)}
-                className="text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+      {/* Modal Detail KTA Digital Interaktif & Pemindai QR */}
+      <DigitalKtaModal
+        member={detailMember}
+        onClose={() => setDetailMember(null)}
+        onOpenVerifierWithUrl={(url) => {
+          setDetailMember(null);
+          setVerifierInitialInput(url);
+          setIsVerifierOpen(true);
+        }}
+      />
 
-            <div
-              className={`rounded-2xl p-5 text-white relative shadow-lg overflow-hidden border ${
-                getEffectiveMemberCategory(detailMember) === 'Banser'
-                  ? 'bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900 border-amber-400/60'
-                  : 'bg-gradient-to-br from-emerald-900 via-emerald-800 to-teal-900 border-amber-400/40'
-              }`}
-            >
-              <div className="flex items-center justify-between border-b border-emerald-700/60 pb-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-10 h-10 rounded-xl p-1 bg-white shadow-sm flex items-center justify-center shrink-0">
-                    <img
-                      src={ANSOR_LOGO_PATH}
-                      alt="Logo GP ANSOR"
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
-                  <div>
-                    <p className="font-bold text-xs tracking-wider text-white">
-                      {isBanserMember(detailMember)
-                        ? 'KTA ANSOR / BANSER'
-                        : 'KARTU TANDA ANGGOTA'}
-                    </p>
-                    <p className="text-[9px] text-amber-300 font-semibold tracking-wide">
-                      PC GP ANSOR KOTA PASURUAN
-                    </p>
-                  </div>
-                </div>
-                <span className="text-[10px] font-mono font-bold bg-black/30 px-2 py-0.5 rounded text-amber-300">
-                  {detailMember.cadreLevel}
-                </span>
-              </div>
-
-              <div className="mt-4 flex gap-4">
-                <div className="w-20 h-24 rounded-xl bg-emerald-950 border border-emerald-600/50 flex flex-col items-center justify-center text-center p-1 overflow-hidden shrink-0">
-                  {detailMember.photoUrl ? (
-                    <img
-                      src={detailMember.photoUrl}
-                      alt={detailMember.fullName}
-                      className="w-full h-full object-cover rounded-lg"
-                    />
-                  ) : (
-                    <>
-                      <Users className="w-8 h-8 text-emerald-400 mb-1" />
-                      <span className="text-[8px] text-emerald-300">FOTO RESMI</span>
-                    </>
-                  )}
-                </div>
-
-                <div className="space-y-1 text-xs flex-1 min-w-0">
-                  <p className="font-black text-sm text-white truncate">{detailMember.fullName}</p>
-                  <p className="font-mono text-[11px] text-amber-300">
-                    {detailMember.memberNo}
-                    {detailMember.banserNba ? ` · ${detailMember.banserNba}` : ''}
-                  </p>
-                  <p className="text-[10px] text-emerald-200 truncate">
-                    {detailMember.organizationName}
-                  </p>
-                  <p className="text-[10px] text-emerald-300">
-                    Jabatan:{' '}
-                    {isBanserMember(detailMember) && detailMember.banserRank
-                      ? detailMember.banserRank
-                      : detailMember.roleTitle}
-                  </p>
-                  {isBanserMember(detailMember) && (
-                    <p className="text-[10px] text-amber-200 truncate">
-                      {detailMember.banserSatuan || 'Reguler'}
-                      {detailMember.bloodType && detailMember.bloodType !== 'Tidak Diketahui'
-                        ? ` · Gol. Darah ${detailMember.bloodType}`
-                        : ''}
-                    </p>
-                  )}
-                  <p className="text-[10px] text-slate-300 truncate">{detailMember.schoolCampus}</p>
-                </div>
-              </div>
-
-              <div className="mt-4 pt-3 border-t border-emerald-700/60 flex items-center justify-between text-[9px] text-emerald-300">
-                <span>Masa Khidmat: {detailMember.period}</span>
-                <span className="text-amber-400 font-bold">
-                  {isBanserMember(detailMember)
-                    ? (detailMember.banserStatus || 'AKTIF SIAGA').toUpperCase()
-                    : 'TERVERIFIKASI SISTEM'}
-                </span>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setDetailMember(null)}
-              className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs transition-colors cursor-pointer"
-            >
-              Tutup Kartu Anggota
-            </button>
-          </div>
-        </div>
-      )}
+      <KtaQrVerifierModal
+        isOpen={isVerifierOpen}
+        initialInput={verifierInitialInput}
+        members={members}
+        onClose={() => {
+          setIsVerifierOpen(false);
+          setVerifierInitialInput('');
+        }}
+        onOpenMemberKta={(m) => {
+          setIsVerifierOpen(false);
+          setVerifierInitialInput('');
+          setDetailMember(m);
+        }}
+      />
 
       {/* Modal Konversi ke Alumni */}
       {alumniConvertMember && (
