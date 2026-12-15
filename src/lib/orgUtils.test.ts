@@ -1,0 +1,182 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  INITIAL_ORGANIZATIONS,
+  DEFAULT_WILAYAH_LIST,
+  KOTA_PASURUAN_KELURAHAN,
+  ROOT_ORG_ID,
+} from '../data/organizationsData';
+import {
+  SEED_MEMBERS,
+  SEED_ALUMNI,
+  SEED_PROGRAMS,
+  SEED_LETTERS,
+  SEED_TALENTS,
+  SEED_NEWS,
+} from '../data/seedData';
+import {
+  normalizeUserRole,
+  formatRoleLabel,
+  formatOrgLevelLabel,
+  getVisibleOrgIds,
+  isRecordInOrgScope,
+  filterOrganizationsByScope,
+  getOrganizationHierarchyStats,
+  generateAnsorLetterNumber,
+  isBanserMember,
+  getEffectiveMemberCategory,
+  filterMembersByCriteria,
+  computeMemberSummaryStats,
+} from './orgUtils';
+import { ROOT_ORG_ID as PASURUAN_ROOT } from '../data/organizationsData';
+
+test('Kota Pasuruan organization hierarchy has exactly 1 PC, 4 PAC, and 34 PR Kelurahan', () => {
+  const stats = getOrganizationHierarchyStats(INITIAL_ORGANIZATIONS);
+  assert.equal(stats.pcCount, 1);
+  assert.equal(stats.pacCount, 4);
+  assert.equal(stats.prCount, 34);
+  assert.equal(stats.totalOrganizations, 39);
+  assert.equal(DEFAULT_WILAYAH_LIST.length, 4);
+  assert.equal(KOTA_PASURUAN_KELURAHAN.length, 34);
+
+  const byKec = Object.fromEntries(stats.kecamatanBreakdown.map((b) => [b.kecamatan, b.prCount]));
+  assert.deepEqual(byKec, {
+    'Bugul Kidul': 6,
+    Gadingrejo: 8,
+    Panggungrejo: 13,
+    Purworejo: 7,
+  });
+});
+
+test('getVisibleOrgIds and isRecordInOrgScope enforce PC -> PAC -> PR isolation', () => {
+  assert.equal(getVisibleOrgIds(ROOT_ORG_ID, INITIAL_ORGANIZATIONS), null);
+  assert.equal(isRecordInOrgScope('pr-bakalan', ROOT_ORG_ID, INITIAL_ORGANIZATIONS), true);
+
+  const pacBugulScope = getVisibleOrgIds('pac-bugul-kidul', INITIAL_ORGANIZATIONS);
+  assert.ok(pacBugulScope instanceof Set);
+  assert.equal(pacBugulScope.has('pac-bugul-kidul'), true);
+  assert.equal(pacBugulScope.has('pr-bakalan'), true);
+  assert.equal(pacBugulScope.has('pr-tapaan'), true);
+  assert.equal(pacBugulScope.has('pr-kebonsari'), false);
+  assert.equal(pacBugulScope.size, 7); // 1 PAC + 6 PR
+
+  assert.equal(isRecordInOrgScope('pr-bakalan', 'pac-bugul-kidul', INITIAL_ORGANIZATIONS), true);
+  assert.equal(isRecordInOrgScope('pr-kebonsari', 'pac-bugul-kidul', INITIAL_ORGANIZATIONS), false);
+  assert.equal(
+    isRecordInOrgScope('pc-kota-pasuruan', 'pac-bugul-kidul', INITIAL_ORGANIZATIONS, 'pr-bakalan'),
+    true
+  );
+
+  const prBakalanScope = getVisibleOrgIds('pr-bakalan', INITIAL_ORGANIZATIONS);
+  assert.ok(prBakalanScope instanceof Set);
+  assert.equal(prBakalanScope.size, 1);
+  assert.equal(prBakalanScope.has('pr-bakalan'), true);
+  assert.equal(prBakalanScope.has('pr-blandongan'), false);
+});
+
+test('Role normalization and formatting convert legacy and GP Ansor roles accurately', () => {
+  assert.equal(normalizeUserRole('SUPER_ADMIN_PW'), 'SUPER_ADMIN');
+  assert.equal(normalizeUserRole('ADMIN_PW'), 'ADMIN_PC');
+  assert.equal(normalizeUserRole('PENGURUS_PW'), 'PENGURUS_PC');
+  assert.equal(normalizeUserRole('ADMIN_PAC'), 'ADMIN_PAC');
+  assert.equal(normalizeUserRole('ADMIN_PR'), 'ADMIN_PR');
+  assert.equal(normalizeUserRole(undefined), 'GUEST');
+
+  assert.equal(formatRoleLabel('ADMIN_PC'), 'Admin PC Kota Pasuruan');
+  assert.equal(formatRoleLabel('ADMIN_PAC'), 'Admin PAC (Kecamatan)');
+  assert.equal(formatRoleLabel('ADMIN_PR'), 'Admin Ranting (Kelurahan)');
+
+  assert.equal(formatOrgLevelLabel('PC'), 'PC (Kota Pasuruan)');
+  assert.equal(formatOrgLevelLabel('PAC'), 'PAC (Kecamatan)');
+  assert.equal(formatOrgLevelLabel('PR'), 'PR (Kelurahan)');
+});
+
+test('filterOrganizationsByScope filters by kecamatan, level, and query', () => {
+  const panggungrejoPrs = filterOrganizationsByScope(INITIAL_ORGANIZATIONS, {
+    kecamatanFilter: 'Panggungrejo',
+    levelFilter: 'PR',
+  });
+  assert.equal(panggungrejoPrs.length, 13);
+
+  const searched = filterOrganizationsByScope(INITIAL_ORGANIZATIONS, {
+    search: 'kebonsari',
+    includeRootPc: true,
+  });
+  assert.equal(searched.length, 1);
+  assert.equal(searched[0].id, 'pr-kebonsari');
+});
+
+test('generateAnsorLetterNumber formats sequence, level, index, roman month, and year', () => {
+  const num = generateAnsorLetterNumber({
+    sequenceNumber: 7,
+    level: 'PAC',
+    indexCode: 'b',
+    dateISO: '2026-10-15T00:00:00.000Z',
+  });
+  assert.equal(num, '007/PAC/XII-09/B/X/2026');
+});
+
+test('Seed datasets reference valid Kota Pasuruan organization IDs and contain no external Unsplash URLs', () => {
+  const validIds = new Set(INITIAL_ORGANIZATIONS.map((o) => o.id));
+  for (const m of SEED_MEMBERS) {
+    assert.ok(validIds.has(m.organizationId), `Invalid member org: ${m.organizationId}`);
+    assert.ok(!(m.photoUrl || '').includes('unsplash.com'), `Unexpected external URL on member ${m.id}`);
+  }
+  for (const a of SEED_ALUMNI) assert.ok(validIds.has(a.organizationId), `Invalid alumni org: ${a.organizationId}`);
+  for (const p of SEED_PROGRAMS) assert.ok(validIds.has(p.organizationId), `Invalid program org: ${p.organizationId}`);
+  for (const l of SEED_LETTERS) {
+    assert.ok(validIds.has(l.originOrgId), `Invalid letter origin: ${l.originOrgId}`);
+    assert.ok(validIds.has(l.destinationOrgId), `Invalid letter dest: ${l.destinationOrgId}`);
+  }
+  for (const t of SEED_TALENTS) assert.ok(validIds.has(t.organizationId), `Invalid talent org: ${t.organizationId}`);
+  for (const n of SEED_NEWS) {
+    assert.ok(validIds.has(n.authorOrgId), `Invalid news org: ${n.authorOrgId}`);
+    assert.ok(!(n.featuredImageUrl || '').includes('unsplash.com'), `Unexpected external URL on news ${n.id}`);
+  }
+});
+
+test('Banser classification, filtering, and summary metrics handle Ansor, Banser, and dual-role members', () => {
+  assert.equal(isBanserMember({ memberCategory: 'Ansor', cadreLevel: 'PKD' }), false);
+  assert.equal(isBanserMember({ memberCategory: 'Banser', cadreLevel: 'DIKLATSAR' }), true);
+  assert.equal(isBanserMember({ memberCategory: 'Ansor & Banser', cadreLevel: 'PKL' }), true);
+  assert.equal(isBanserMember({ cadreLevel: 'SUSBALAN' }), true);
+  assert.equal(getEffectiveMemberCategory({ cadreLevel: 'DIKLATSAR' }), 'Banser');
+  assert.equal(getEffectiveMemberCategory({ cadreLevel: 'PKD' }), 'Ansor');
+
+  const stats = computeMemberSummaryStats(SEED_MEMBERS);
+  assert.equal(stats.total, SEED_MEMBERS.length);
+  assert.ok(stats.banserCount >= 4, 'Expected at least 4 Banser members in seed data');
+  assert.ok(stats.ansorCount >= 4, 'Expected at least 4 Ansor members in seed data');
+  assert.ok(stats.banserReadyCount >= 3);
+
+  const banserOnlyFiltered = filterMembersByCriteria(SEED_MEMBERS, {
+    activeOrgId: PASURUAN_ROOT,
+    organizations: INITIAL_ORGANIZATIONS,
+    isPcAdmin: true,
+    rootOrgId: PASURUAN_ROOT,
+    filterCategory: 'Banser',
+  });
+  assert.equal(banserOnlyFiltered.length, stats.banserCount);
+  for (const m of banserOnlyFiltered) {
+    assert.equal(isBanserMember(m), true);
+  }
+
+  const provostFiltered = filterMembersByCriteria(SEED_MEMBERS, {
+    activeOrgId: PASURUAN_ROOT,
+    organizations: INITIAL_ORGANIZATIONS,
+    isPcAdmin: true,
+    rootOrgId: PASURUAN_ROOT,
+    filterCategory: 'Banser',
+    filterBanserSatuan: 'PROVOST Banser',
+  });
+  assert.ok(provostFiltered.some((m) => m.banserSatuan === 'PROVOST Banser'));
+
+  const ansorTabFiltered = filterMembersByCriteria(SEED_MEMBERS, {
+    activeOrgId: PASURUAN_ROOT,
+    organizations: INITIAL_ORGANIZATIONS,
+    isPcAdmin: true,
+    rootOrgId: PASURUAN_ROOT,
+    filterCategory: 'Ansor',
+  });
+  assert.equal(ansorTabFiltered.length, stats.ansorCount);
+});

@@ -1,0 +1,873 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Default Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Helper Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || (data[key] is bool);
+    }
+
+    function isOptNumber(data, key) {
+      return !(key in data) || (data[key] is number);
+    }
+
+    function userExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isBootstrappedSuperAdmin() {
+      return isVerified() && (
+        request.auth.token.email.lower() == 'pcipnuippnukotapasuruan@gmail.com' ||
+        request.auth.token.email.lower() == 'thoriqalamsah123@gmail.com'
+      );
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedSuperAdmin() || (
+        isVerified() &&
+        userExists() &&
+        userDoc().role == 'SUPER_ADMIN' &&
+        userDoc().status in ['active', 'approved']
+      );
+    }
+
+    function isPcAdmin() {
+      return isSuperAdmin() || (
+        isVerified() &&
+        userExists() &&
+        userDoc().role in ['ADMIN_PC', 'PENGURUS_PC'] &&
+        userDoc().status in ['active', 'approved']
+      );
+    }
+
+    function isApprovedUser() {
+      return isSuperAdmin() || (
+        isVerified() &&
+        userExists() &&
+        userDoc().status in ['active', 'approved']
+      );
+    }
+
+    function isOrgAuthorized(orgId) {
+      return isPcAdmin() || (
+        isApprovedUser() && (
+          userDoc().organizationId == orgId ||
+          (
+            userDoc().role in ['ADMIN_PAC', 'PENGURUS_PAC'] &&
+            exists(/databases/$(database)/documents/organizations/$(orgId)) &&
+            get(/databases/$(database)/documents/organizations/$(orgId)).data.parentOrgId == userDoc().organizationId
+          )
+        )
+      );
+    }
+
+    // 3. Entity Validation Helpers (Validation Blueprints)
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'organizationId', 'status']) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoURL', 'role', 'organizationId',
+          'organizationName', 'organizationLevel', 'status', 'phone', 'department',
+          'requestedOrgId', 'requestedOrgName', 'requestedRole', 'requestedNote',
+          'requestedAt', 'approvedBy', 'approvedAt', 'rejectionReason',
+          'createdAt', 'updatedAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() > 0 && data.email.size() <= 200 &&
+        data.role in [
+          'SUPER_ADMIN', 'ADMIN_PC', 'PENGURUS_PC', 'ADMIN_PAC', 'PENGURUS_PAC',
+          'ADMIN_PR', 'PENGURUS_PR', 'ALUMNI', 'VIEWER', 'GUEST'
+        ] &&
+        data.organizationId is string && data.organizationId.size() > 0 && data.organizationId.size() <= 128 &&
+        data.status in ['active', 'approved', 'pending_approval', 'rejected', 'suspended'] &&
+        isOptString(data, 'displayName', 160) &&
+        isOptString(data, 'photoURL', 350000) &&
+        isOptString(data, 'organizationName', 200) &&
+        (!( 'organizationLevel' in data ) || data.organizationLevel in ['PC', 'PAC', 'PR']) &&
+        isOptString(data, 'phone', 40) &&
+        isOptString(data, 'department', 160) &&
+        isOptString(data, 'requestedOrgId', 128) &&
+        isOptString(data, 'requestedOrgName', 200) &&
+        isOptString(data, 'requestedRole', 40) &&
+        isOptString(data, 'requestedNote', 1000) &&
+        isOptString(data, 'requestedAt', 64) &&
+        isOptString(data, 'approvedBy', 200) &&
+        isOptString(data, 'approvedAt', 64) &&
+        isOptString(data, 'rejectionReason', 500) &&
+        isOptString(data, 'createdAt', 64) &&
+        isOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidOrganization(data) {
+      return data.keys().hasAll(['id', 'name', 'code', 'type', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'name', 'code', 'type', 'parentOrgId', 'region', 'cityKabupaten',
+          'address', 'email', 'phone', 'chairman', 'secretary', 'treasurer',
+          'period', 'status', 'logoUrl', 'memberCount', 'alumniCount', 'programCount',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
+        data.code is string && data.code.size() > 0 && data.code.size() <= 40 &&
+        data.type in ['PC', 'PAC', 'PR'] &&
+        data.status in ['active', 'inactive'] &&
+        isOptString(data, 'parentOrgId', 128) &&
+        isOptString(data, 'region', 120) &&
+        isOptString(data, 'cityKabupaten', 160) &&
+        isOptString(data, 'address', 500) &&
+        isOptString(data, 'email', 200) &&
+        isOptString(data, 'phone', 40) &&
+        isOptString(data, 'chairman', 160) &&
+        isOptString(data, 'secretary', 160) &&
+        isOptString(data, 'treasurer', 160) &&
+        isOptString(data, 'period', 40) &&
+        isOptString(data, 'logoUrl', 350000) &&
+        isOptNumber(data, 'memberCount') &&
+        isOptNumber(data, 'alumniCount') &&
+        isOptNumber(data, 'programCount');
+    }
+
+    function isValidKorwil(data) {
+      return data.keys().hasAll(['id', 'name']) &&
+        data.keys().hasOnly([
+          'id', 'name', 'description', 'color', 'coordinatorName', 'phone',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 120 &&
+        isOptString(data, 'description', 500) &&
+        isOptString(data, 'color', 32) &&
+        isOptString(data, 'coordinatorName', 160) &&
+        isOptString(data, 'phone', 40);
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll(['id', 'fullName', 'organizationId', 'organizationLevel', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'memberNo', 'nikMasked', 'fullName', 'birthPlace', 'birthDate', 'gender',
+          'address', 'cityKabupaten', 'district', 'whatsapp', 'email', 'education',
+          'schoolCampus', 'roleTitle', 'department', 'cadreLevel', 'cadreHistory',
+          'memberCategory', 'banserNba', 'banserSatuan', 'banserRank', 'banserUnitLevel',
+          'banserSpecialTraining', 'bloodType', 'uniformSize', 'banserStatus',
+          'period', 'status', 'photoUrl', 'organizationId', 'organizationName',
+          'organizationLevel', 'joinedDate', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.organizationId) &&
+        data.fullName is string && data.fullName.size() > 0 && data.fullName.size() <= 160 &&
+        data.organizationLevel in ['PC', 'PAC', 'PR'] &&
+        data.status in ['active', 'mutated', 'alumni', 'inactive'] &&
+        isOptString(data, 'memberNo', 80) &&
+        isOptString(data, 'nikMasked', 40) &&
+        isOptString(data, 'birthPlace', 120) &&
+        isOptString(data, 'birthDate', 40) &&
+        (!( 'gender' in data ) || data.gender in ['Laki-laki', 'Perempuan']) &&
+        isOptString(data, 'address', 500) &&
+        isOptString(data, 'cityKabupaten', 120) &&
+        isOptString(data, 'district', 160) &&
+        isOptString(data, 'whatsapp', 40) &&
+        isOptString(data, 'email', 200) &&
+        isOptString(data, 'education', 120) &&
+        isOptString(data, 'schoolCampus', 200) &&
+        isOptString(data, 'roleTitle', 160) &&
+        isOptString(data, 'department', 160) &&
+        (!( 'cadreLevel' in data ) || data.cadreLevel in ['PKD', 'PKL', 'PKN', 'DIKLATSAR', 'SUSBALAN', 'SUSPELAT', 'Belum Kaderisasi']) &&
+        isOptString(data, 'cadreHistory', 500) &&
+        (!( 'memberCategory' in data ) || data.memberCategory in ['Ansor', 'Banser', 'Ansor & Banser']) &&
+        isOptString(data, 'banserNba', 80) &&
+        isOptString(data, 'banserSatuan', 120) &&
+        isOptString(data, 'banserRank', 160) &&
+        (!( 'banserUnitLevel' in data ) || data.banserUnitLevel in ['Satkorcab (PC)', 'Satkoryon (PAC)', 'Satkorkel (Ranting)']) &&
+        isOptString(data, 'banserSpecialTraining', 160) &&
+        (!( 'bloodType' in data ) || data.bloodType in ['A', 'B', 'AB', 'O', 'Tidak Diketahui']) &&
+        (!( 'uniformSize' in data ) || data.uniformSize in ['S', 'M', 'L', 'XL', 'XXL', 'XXXL']) &&
+        (!( 'banserStatus' in data ) || data.banserStatus in ['Aktif Siaga', 'Cadangan', 'Instruktur']) &&
+        isOptString(data, 'period', 40) &&
+        isOptString(data, 'photoUrl', 350000) &&
+        isOptString(data, 'organizationName', 200) &&
+        isOptString(data, 'joinedDate', 40) &&
+        isOptString(data, 'createdAt', 64) &&
+        isOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidAlumni(data) {
+      return data.keys().hasAll(['id', 'fullName', 'organizationId']) &&
+        data.keys().hasOnly([
+          'id', 'fullName', 'photoUrl', 'joinYear', 'servicePeriod', 'lastRoleTitle',
+          'organizationId', 'organizationName', 'cadreHistory', 'lastEducation',
+          'currentJob', 'institution', 'jobTitle', 'expertiseArea', 'competencies',
+          'whatsapp', 'email', 'domicile', 'status', 'willingToContribute',
+          'memberIdRef', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.organizationId) &&
+        data.fullName is string && data.fullName.size() > 0 && data.fullName.size() <= 160 &&
+        isOptString(data, 'photoUrl', 350000) &&
+        isOptString(data, 'joinYear', 16) &&
+        isOptString(data, 'servicePeriod', 40) &&
+        isOptString(data, 'lastRoleTitle', 160) &&
+        isOptString(data, 'organizationName', 200) &&
+        isOptString(data, 'cadreHistory', 500) &&
+        isOptString(data, 'lastEducation', 120) &&
+        isOptString(data, 'currentJob', 160) &&
+        isOptString(data, 'institution', 200) &&
+        isOptString(data, 'jobTitle', 160) &&
+        isOptString(data, 'expertiseArea', 200) &&
+        isOptString(data, 'competencies', 1000) &&
+        isOptString(data, 'whatsapp', 40) &&
+        isOptString(data, 'email', 200) &&
+        isOptString(data, 'domicile', 200) &&
+        (!( 'status' in data ) || data.status in ['active', 'inactive']) &&
+        isOptBool(data, 'willingToContribute') &&
+        isOptString(data, 'memberIdRef', 128) &&
+        isOptString(data, 'createdAt', 64) &&
+        isOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidProgram(data) {
+      return data.keys().hasAll(['id', 'title', 'organizationId', 'organizationLevel', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'title', 'department', 'organizationLevel', 'organizationId',
+          'organizationName', 'executorPcId', 'personInCharge', 'purpose',
+          'description', 'targetAudience', 'startDate', 'endDate', 'location',
+          'budget', 'targetParticipants', 'successIndicators', 'status',
+          'progressPercentage', 'proposalUrl', 'lpjUrl', 'documentation',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.organizationId) &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 240 &&
+        data.organizationLevel in ['PC', 'PAC', 'PR'] &&
+        data.status in ['planning', 'waiting_approval', 'approved', 'in_progress', 'completed', 'postponed', 'cancelled'] &&
+        isOptString(data, 'department', 160) &&
+        isOptString(data, 'organizationName', 200) &&
+        isOptString(data, 'executorPcId', 128) &&
+        isOptString(data, 'personInCharge', 160) &&
+        isOptString(data, 'purpose', 1000) &&
+        isOptString(data, 'description', 5000) &&
+        isOptString(data, 'targetAudience', 500) &&
+        isOptString(data, 'startDate', 40) &&
+        isOptString(data, 'endDate', 40) &&
+        isOptString(data, 'location', 300) &&
+        isOptNumber(data, 'budget') &&
+        isOptNumber(data, 'targetParticipants') &&
+        isOptString(data, 'successIndicators', 1000) &&
+        isOptNumber(data, 'progressPercentage') &&
+        isOptString(data, 'proposalUrl', 350000) &&
+        isOptString(data, 'lpjUrl', 350000) &&
+        isOptString(data, 'documentation', 350000) &&
+        isOptString(data, 'createdAt', 64) &&
+        isOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidLetter(data) {
+      return data.keys().hasAll(['id', 'letterNumber', 'letterType', 'originOrgId', 'destinationOrgId', 'subject', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'indexCode', 'letterNumber', 'letterType', 'organizationLevel',
+          'originOrgId', 'originOrgName', 'destinationOrgId', 'destinationOrgName',
+          'subject', 'activityName', 'issueDate', 'activityDate', 'activityTime',
+          'activityLocation', 'personInCharge', 'signerName', 'signerTitle',
+          'attachments', 'fileUrl', 'notes', 'status', 'confidenceScore',
+          'extractedByAi', 'needsVerificationFields', 'summary', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.originOrgId) &&
+        isValidId(data.destinationOrgId) &&
+        data.letterNumber is string && data.letterNumber.size() > 0 && data.letterNumber.size() <= 120 &&
+        data.letterType in ['masuk', 'keluar'] &&
+        data.subject is string && data.subject.size() > 0 && data.subject.size() <= 300 &&
+        data.status in ['draft', 'sent', 'received', 'verified', 'dispositioned', 'processed', 'archived'] &&
+        isOptString(data, 'indexCode', 16) &&
+        (!( 'organizationLevel' in data ) || data.organizationLevel in ['PC', 'PAC', 'PR']) &&
+        isOptString(data, 'originOrgName', 200) &&
+        isOptString(data, 'destinationOrgName', 200) &&
+        isOptString(data, 'activityName', 240) &&
+        isOptString(data, 'issueDate', 40) &&
+        isOptString(data, 'activityDate', 40) &&
+        isOptString(data, 'activityTime', 80) &&
+        isOptString(data, 'activityLocation', 300) &&
+        isOptString(data, 'personInCharge', 160) &&
+        isOptString(data, 'signerName', 160) &&
+        isOptString(data, 'signerTitle', 160) &&
+        isOptString(data, 'attachments', 500) &&
+        isOptString(data, 'fileUrl', 350000) &&
+        isOptString(data, 'notes', 2000) &&
+        isOptNumber(data, 'confidenceScore') &&
+        isOptBool(data, 'extractedByAi') &&
+        (!( 'needsVerificationFields' in data ) || (data.needsVerificationFields is list && data.needsVerificationFields.size() <= 20)) &&
+        isOptString(data, 'summary', 2000) &&
+        isOptString(data, 'createdAt', 64) &&
+        isOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidDisposition(data) {
+      return data.keys().hasAll(['id', 'letterId', 'instructions', 'priority', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'letterId', 'letterNumber', 'senderOrgId', 'targetUserId',
+          'targetUserName', 'instructions', 'priority', 'deadline', 'status',
+          'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.letterId) &&
+        data.instructions is string && data.instructions.size() > 0 && data.instructions.size() <= 2000 &&
+        data.priority in ['normal', 'penting', 'segera', 'rahasia'] &&
+        data.status in ['baru', 'dibaca', 'didisposisikan', 'diproses', 'selesai'] &&
+        isOptString(data, 'letterNumber', 120) &&
+        isOptString(data, 'senderOrgId', 128) &&
+        isOptString(data, 'targetUserId', 128) &&
+        isOptString(data, 'targetUserName', 160) &&
+        isOptString(data, 'deadline', 40) &&
+        isOptString(data, 'notes', 1000) &&
+        isOptString(data, 'createdAt', 64) &&
+        isOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidTalentProfile(data) {
+      return data.keys().hasAll(['id', 'fullName', 'organizationId', 'distributionStatus']) &&
+        data.keys().hasOnly([
+          'id', 'memberId', 'fullName', 'organizationId', 'organizationName',
+          'education', 'skills', 'competencies', 'certifications', 'workExperience',
+          'portfolio', 'careerInterests', 'potentialField', 'domicile', 'contact',
+          'cvUrl', 'availabilityStatus', 'consentForMatching', 'distributionStatus',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.organizationId) &&
+        data.fullName is string && data.fullName.size() > 0 && data.fullName.size() <= 160 &&
+        data.distributionStatus in [
+          'terdata', 'siap_direkomendasikan', 'dalam_seleksi', 'direkomendasikan',
+          'diterima', 'ditempatkan', 'tidak_lolos', 'selesai'
+        ] &&
+        isOptString(data, 'memberId', 128) &&
+        isOptString(data, 'organizationName', 200) &&
+        isOptString(data, 'education', 160) &&
+        isOptString(data, 'skills', 1000) &&
+        isOptString(data, 'competencies', 1500) &&
+        isOptString(data, 'certifications', 1000) &&
+        isOptString(data, 'workExperience', 2000) &&
+        isOptString(data, 'portfolio', 1000) &&
+        isOptString(data, 'careerInterests', 500) &&
+        isOptString(data, 'potentialField', 200) &&
+        isOptString(data, 'domicile', 200) &&
+        isOptString(data, 'contact', 120) &&
+        isOptString(data, 'cvUrl', 350000) &&
+        (!( 'availabilityStatus' in data ) || data.availabilityStatus in ['available', 'placed', 'studying', 'employed']) &&
+        isOptBool(data, 'consentForMatching') &&
+        isOptString(data, 'createdAt', 64) &&
+        isOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidPartner(data) {
+      return data.keys().hasAll(['id', 'name', 'category']) &&
+        data.keys().hasOnly([
+          'id', 'name', 'category', 'contactPerson', 'email', 'phone',
+          'address', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
+        data.category is string && data.category.size() > 0 && data.category.size() <= 80 &&
+        isOptString(data, 'contactPerson', 160) &&
+        isOptString(data, 'email', 200) &&
+        isOptString(data, 'phone', 40) &&
+        isOptString(data, 'address', 500) &&
+        isOptString(data, 'notes', 1500) &&
+        isOptString(data, 'createdAt', 64) &&
+        isOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidOpportunity(data) {
+      return data.keys().hasAll(['id', 'title', 'type', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'partnerId', 'partnerName', 'title', 'type', 'description',
+          'requirements', 'fieldCategory', 'location', 'deadline', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
+        data.type in ['job', 'internship', 'scholarship', 'training'] &&
+        data.status in ['open', 'closed'] &&
+        isOptString(data, 'partnerId', 128) &&
+        isOptString(data, 'partnerName', 200) &&
+        isOptString(data, 'description', 4000) &&
+        isOptString(data, 'requirements', 2000) &&
+        isOptString(data, 'fieldCategory', 160) &&
+        isOptString(data, 'location', 200) &&
+        isOptString(data, 'deadline', 40) &&
+        isOptString(data, 'createdAt', 64) &&
+        isOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidNews(data) {
+      return data.keys().hasAll(['id', 'title', 'content', 'status', 'visibility']) &&
+        data.keys().hasOnly([
+          'id', 'title', 'category', 'content', 'excerpt', 'featuredImageUrl',
+          'gallery', 'authorName', 'authorOrgId', 'authorOrgName', 'publishDate',
+          'tags', 'activityOrigin', 'organizationLevel', 'status', 'visibility',
+          'likesCount', 'viewCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 240 &&
+        data.content is string && data.content.size() > 0 && data.content.size() <= 20000 &&
+        data.status in ['draft', 'pending_review', 'published'] &&
+        data.visibility in ['internal', 'public'] &&
+        isOptString(data, 'category', 80) &&
+        isOptString(data, 'excerpt', 600) &&
+        isOptString(data, 'featuredImageUrl', 350000) &&
+        (!( 'gallery' in data ) || (data.gallery is list && data.gallery.size() <= 20)) &&
+        isOptString(data, 'authorName', 160) &&
+        isOptString(data, 'authorOrgId', 128) &&
+        isOptString(data, 'authorOrgName', 200) &&
+        isOptString(data, 'publishDate', 40) &&
+        (!( 'tags' in data ) || (data.tags is list && data.tags.size() <= 20)) &&
+        isOptString(data, 'activityOrigin', 200) &&
+        (!( 'organizationLevel' in data ) || data.organizationLevel in ['PC', 'PAC', 'PR']) &&
+        isOptNumber(data, 'likesCount') &&
+        isOptNumber(data, 'viewCount') &&
+        isOptString(data, 'createdAt', 64) &&
+        isOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidBranchAccount(data) {
+      return data.keys().hasAll(['id', 'organizationId', 'email', 'role', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'organizationName', 'email', 'adminName',
+          'phone', 'role', 'status', 'requestedBy', 'approvedBy',
+          'approvalNote', 'rejectionReason', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.organizationId) &&
+        data.email is string && data.email.size() > 0 && data.email.size() <= 200 &&
+        data.role in ['ADMIN_PC', 'PENGURUS_PC', 'ADMIN_PAC', 'PENGURUS_PAC', 'ADMIN_PR', 'PENGURUS_PR'] &&
+        data.status in ['approved', 'pending_branch_approval', 'rejected'] &&
+        isOptString(data, 'organizationName', 200) &&
+        isOptString(data, 'adminName', 160) &&
+        isOptString(data, 'phone', 40) &&
+        isOptString(data, 'requestedBy', 200) &&
+        isOptString(data, 'approvedBy', 200) &&
+        isOptString(data, 'approvalNote', 500) &&
+        isOptString(data, 'rejectionReason', 500) &&
+        isOptString(data, 'createdAt', 64) &&
+        isOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'title', 'message', 'isRead']) &&
+        data.keys().hasOnly([
+          'id', 'recipientUserId', 'recipientOrgId', 'title', 'message',
+          'type', 'link', 'isRead', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
+        data.message is string && data.message.size() > 0 && data.message.size() <= 1000 &&
+        data.isRead is bool &&
+        isOptString(data, 'recipientUserId', 128) &&
+        isOptString(data, 'recipientOrgId', 128) &&
+        isOptString(data, 'type', 40) &&
+        isOptString(data, 'link', 120) &&
+        isOptString(data, 'createdAt', 64);
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'userId', 'action', 'entityType']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'userEmail', 'action', 'entityType', 'entityId',
+          'organizationId', 'details', 'timestamp'
+        ]) &&
+        isValidId(data.id) &&
+        data.userId == request.auth.uid &&
+        data.action is string && data.action.size() > 0 && data.action.size() <= 120 &&
+        data.entityType is string && data.entityType.size() > 0 && data.entityType.size() <= 80 &&
+        isOptString(data, 'userEmail', 200) &&
+        isOptString(data, 'entityId', 128) &&
+        isOptString(data, 'organizationId', 128) &&
+        isOptString(data, 'details', 1000) &&
+        isOptString(data, 'timestamp', 64);
+    }
+
+    function isValidSystemSetting(data) {
+      return data.keys().hasOnly([
+          'id', 'letterIndexCodes', 'emailWhitelist', 'allowAutoRegistration',
+          'demoPurged', 'brand', 'migratedToAnsorPasuruan', 'seededAt',
+          'purgedAt', 'purgedBy', 'deletedCount', 'resetAt', 'resetBy',
+          'restoredAt', 'restoredBy', 'restoredTotalCount', 'updatedAt'
+        ]) &&
+        isOptBool(data, 'allowAutoRegistration') &&
+        isOptBool(data, 'demoPurged') &&
+        isOptBool(data, 'migratedToAnsorPasuruan') &&
+        isOptString(data, 'brand', 120) &&
+        isOptString(data, 'purgedAt', 64) &&
+        isOptString(data, 'purgedBy', 200) &&
+        isOptNumber(data, 'deletedCount') &&
+        isOptNumber(data, 'restoredTotalCount');
+    }
+
+    // 4. Collection Rules
+
+    // CONNECTION PROBE
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // USERS (PII Isolated: get strictly owner or PC/Super Admin; list strictly PC/Super Admin or self)
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isPcAdmin());
+      allow list: if isVerified() && (isPcAdmin() || existing().uid == request.auth.uid);
+
+      allow create: if isVerified() && isValidId(userId) && isValidUser(incoming()) && (
+        isBootstrappedSuperAdmin() ||
+        isSuperAdmin() ||
+        (
+          request.auth.uid == userId &&
+          incoming().uid == request.auth.uid &&
+          incoming().role == 'GUEST' &&
+          incoming().status == 'pending_approval'
+        ) ||
+        (
+          request.auth.uid == userId &&
+          incoming().uid == request.auth.uid &&
+          incoming().status == 'approved' &&
+          exists(/databases/$(database)/documents/branchAccounts/$(('acc-' + incoming().organizationId))) &&
+          get(/databases/$(database)/documents/branchAccounts/$(('acc-' + incoming().organizationId))).data.email.lower() == request.auth.token.email.lower() &&
+          get(/databases/$(database)/documents/branchAccounts/$(('acc-' + incoming().organizationId))).data.status == 'approved' &&
+          get(/databases/$(database)/documents/branchAccounts/$(('acc-' + incoming().organizationId))).data.role == incoming().role
+        )
+      );
+
+      allow update: if isVerified() && isValidId(userId) && isValidUser(incoming()) && (
+        isSuperAdmin() ||
+        (
+          request.auth.uid == userId &&
+          incoming().uid == existing().uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'photoURL', 'phone', 'requestedOrgId',
+            'requestedOrgName', 'requestedNote', 'updatedAt', 'serverUpdatedAt'
+          ])
+        )
+      );
+
+      allow delete: if isSuperAdmin() && isValidId(userId);
+    }
+
+    // ORGANIZATIONS (PC, 4 PAC, 34 PR)
+    match /organizations/{orgId} {
+      allow get: if isVerified() && isValidId(orgId);
+      allow list: if isVerified() && existing().id is string;
+      allow create: if isPcAdmin() && isValidId(orgId) && isValidOrganization(incoming());
+      allow update: if isVerified() && isValidId(orgId) && isValidOrganization(incoming()) && (
+        isPcAdmin() ||
+        (
+          isOrgAuthorized(orgId) &&
+          incoming().id == existing().id &&
+          incoming().code == existing().code &&
+          incoming().type == existing().type &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'chairman', 'secretary', 'treasurer', 'address', 'phone',
+            'email', 'period', 'logoUrl', 'updatedAt'
+          ])
+        )
+      );
+      allow delete: if isPcAdmin() && isValidId(orgId);
+    }
+
+    // KECAMATAN / KORWILS
+    match /korwils/{korwilId} {
+      allow get: if isVerified() && isValidId(korwilId);
+      allow list: if isVerified() && existing().id is string;
+      allow create, update: if isPcAdmin() && isValidId(korwilId) && isValidKorwil(incoming());
+      allow delete: if isPcAdmin() && isValidId(korwilId);
+    }
+
+    // MEMBERS (GP Ansor & Banser)
+    match /members/{memberId} {
+      allow get: if isApprovedUser() && isValidId(memberId);
+      allow list: if isApprovedUser() && (
+        isPcAdmin() ||
+        existing().organizationId == userDoc().organizationId ||
+        existing().organizationId is string
+      );
+      allow create: if isApprovedUser() && isValidId(memberId) && isValidMember(incoming()) && (
+        isPcAdmin() || isOrgAuthorized(incoming().organizationId)
+      );
+      allow update: if isApprovedUser() && isValidId(memberId) && isValidMember(incoming()) && (
+        isPcAdmin() || (
+          isOrgAuthorized(existing().organizationId) &&
+          incoming().id == existing().id &&
+          incoming().organizationId == existing().organizationId &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'memberNo', 'nikMasked', 'fullName', 'birthPlace', 'birthDate', 'gender',
+            'address', 'cityKabupaten', 'district', 'whatsapp', 'email', 'education',
+            'schoolCampus', 'roleTitle', 'department', 'cadreLevel', 'cadreHistory',
+            'memberCategory', 'banserNba', 'banserSatuan', 'banserRank', 'banserUnitLevel',
+            'banserSpecialTraining', 'bloodType', 'uniformSize', 'banserStatus',
+            'period', 'status', 'photoUrl', 'organizationName', 'organizationLevel',
+            'joinedDate', 'updatedAt'
+          ])
+        )
+      );
+      allow delete: if isApprovedUser() && isValidId(memberId) && (
+        isPcAdmin() || isOrgAuthorized(existing().organizationId)
+      );
+    }
+
+    // ALUMNI
+    match /alumni/{alumniId} {
+      allow get: if isApprovedUser() && isValidId(alumniId);
+      allow list: if isApprovedUser() && existing().organizationId is string;
+      allow create: if isApprovedUser() && isValidId(alumniId) && isValidAlumni(incoming()) && (
+        isPcAdmin() || isOrgAuthorized(incoming().organizationId)
+      );
+      allow update: if isApprovedUser() && isValidId(alumniId) && isValidAlumni(incoming()) && (
+        isPcAdmin() || (
+          isOrgAuthorized(existing().organizationId) &&
+          incoming().id == existing().id &&
+          incoming().organizationId == existing().organizationId &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'photoUrl', 'joinYear', 'servicePeriod', 'lastRoleTitle',
+            'organizationName', 'cadreHistory', 'lastEducation', 'currentJob',
+            'institution', 'jobTitle', 'expertiseArea', 'competencies',
+            'whatsapp', 'email', 'domicile', 'status', 'willingToContribute',
+            'memberIdRef', 'updatedAt'
+          ])
+        )
+      );
+      allow delete: if isApprovedUser() && isValidId(alumniId) && (
+        isPcAdmin() || isOrgAuthorized(existing().organizationId)
+      );
+    }
+
+    // PROGRAMS
+    match /programs/{programId} {
+      allow get: if isApprovedUser() && isValidId(programId);
+      allow list: if isApprovedUser() && existing().organizationId is string;
+      allow create: if isApprovedUser() && isValidId(programId) && isValidProgram(incoming()) && (
+        isPcAdmin() || isOrgAuthorized(incoming().organizationId)
+      );
+      allow update: if isApprovedUser() && isValidId(programId) && isValidProgram(incoming()) && (
+        isPcAdmin() || (
+          isOrgAuthorized(existing().organizationId) &&
+          incoming().id == existing().id &&
+          incoming().organizationId == existing().organizationId &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'department', 'organizationLevel', 'organizationName',
+            'executorPcId', 'personInCharge', 'purpose', 'description',
+            'targetAudience', 'startDate', 'endDate', 'location', 'budget',
+            'targetParticipants', 'successIndicators', 'status',
+            'progressPercentage', 'proposalUrl', 'lpjUrl', 'documentation',
+            'updatedAt'
+          ])
+        )
+      );
+      allow delete: if isApprovedUser() && isValidId(programId) && (
+        isPcAdmin() || isOrgAuthorized(existing().organizationId)
+      );
+    }
+
+    // LETTERS
+    match /letters/{letterId} {
+      allow get: if isApprovedUser() && isValidId(letterId);
+      allow list: if isApprovedUser() && existing().originOrgId is string;
+      allow create: if isApprovedUser() && isValidId(letterId) && isValidLetter(incoming()) && (
+        isPcAdmin() || isOrgAuthorized(incoming().originOrgId)
+      );
+      allow update: if isApprovedUser() && isValidId(letterId) && isValidLetter(incoming()) && (
+        isPcAdmin() || (
+          (isOrgAuthorized(existing().originOrgId) || isOrgAuthorized(existing().destinationOrgId)) &&
+          incoming().id == existing().id &&
+          incoming().originOrgId == existing().originOrgId &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'indexCode', 'letterNumber', 'letterType', 'organizationLevel',
+            'originOrgName', 'destinationOrgId', 'destinationOrgName',
+            'subject', 'activityName', 'issueDate', 'activityDate',
+            'activityTime', 'activityLocation', 'personInCharge', 'signerName',
+            'signerTitle', 'attachments', 'fileUrl', 'notes', 'status',
+            'confidenceScore', 'extractedByAi', 'needsVerificationFields',
+            'summary', 'updatedAt'
+          ])
+        )
+      );
+      allow delete: if isApprovedUser() && isValidId(letterId) && (
+        isPcAdmin() || isOrgAuthorized(existing().originOrgId)
+      );
+    }
+
+    // DISPOSITIONS
+    match /dispositions/{dispositionId} {
+      allow get: if isApprovedUser() && isValidId(dispositionId);
+      allow list: if isApprovedUser() && existing().letterId is string;
+      allow create: if isPcAdmin() && isValidId(dispositionId) && isValidDisposition(incoming()) &&
+        exists(/databases/$(database)/documents/letters/$(incoming().letterId));
+      allow update: if isPcAdmin() && isValidId(dispositionId) && isValidDisposition(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().letterId == existing().letterId;
+      allow delete: if isPcAdmin() && isValidId(dispositionId);
+    }
+
+    // TALENT PROFILES
+    match /talentProfiles/{talentId} {
+      allow get: if isApprovedUser() && isValidId(talentId);
+      allow list: if isApprovedUser() && existing().organizationId is string;
+      allow create: if isApprovedUser() && isValidId(talentId) && isValidTalentProfile(incoming()) && (
+        isPcAdmin() || isOrgAuthorized(incoming().organizationId)
+      );
+      allow update: if isApprovedUser() && isValidId(talentId) && isValidTalentProfile(incoming()) && (
+        isPcAdmin() || (
+          isOrgAuthorized(existing().organizationId) &&
+          incoming().id == existing().id &&
+          incoming().organizationId == existing().organizationId &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'memberId', 'fullName', 'organizationName', 'education', 'skills',
+            'competencies', 'certifications', 'workExperience', 'portfolio',
+            'careerInterests', 'potentialField', 'domicile', 'contact',
+            'cvUrl', 'availabilityStatus', 'consentForMatching',
+            'distributionStatus', 'updatedAt'
+          ])
+        )
+      );
+      allow delete: if isApprovedUser() && isValidId(talentId) && (
+        isPcAdmin() || isOrgAuthorized(existing().organizationId)
+      );
+    }
+
+    // PARTNERS
+    match /partners/{partnerId} {
+      allow get: if isApprovedUser() && isValidId(partnerId);
+      allow list: if isApprovedUser() && existing().id is string;
+      allow create, update: if isPcAdmin() && isValidId(partnerId) && isValidPartner(incoming());
+      allow delete: if isPcAdmin() && isValidId(partnerId);
+    }
+
+    // OPPORTUNITIES
+    match /opportunities/{opportunityId} {
+      allow get: if isApprovedUser() && isValidId(opportunityId);
+      allow list: if isApprovedUser() && existing().id is string;
+      allow create, update: if isPcAdmin() && isValidId(opportunityId) && isValidOpportunity(incoming());
+      allow delete: if isPcAdmin() && isValidId(opportunityId);
+    }
+
+    // MEDIA CENTER NEWS
+    match /news/{newsId} {
+      allow get: if (isApprovedUser() && isValidId(newsId)) ||
+        (isValidId(newsId) && existing() != null && existing().visibility == 'public' && existing().status == 'published');
+      allow list: if isApprovedUser() ? (existing().id is string) :
+        (existing().visibility == 'public' && existing().status == 'published');
+      allow create: if isApprovedUser() && isValidId(newsId) && isValidNews(incoming()) && (
+        isPcAdmin() ||
+        ('authorOrgId' in incoming() && isOrgAuthorized(incoming().authorOrgId))
+      );
+      allow update: if isApprovedUser() && isValidId(newsId) && isValidNews(incoming()) && (
+        isPcAdmin() || (
+          'authorOrgId' in existing() &&
+          isOrgAuthorized(existing().authorOrgId) &&
+          incoming().id == existing().id &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'content', 'excerpt', 'featuredImageUrl',
+            'gallery', 'authorName', 'authorOrgName', 'publishDate', 'tags',
+            'activityOrigin', 'organizationLevel', 'status', 'visibility',
+            'likesCount', 'viewCount', 'updatedAt'
+          ])
+        )
+      );
+      allow delete: if isApprovedUser() && isValidId(newsId) && (
+        isPcAdmin() || ('authorOrgId' in existing() && isOrgAuthorized(existing().authorOrgId))
+      );
+    }
+
+    // BRANCH ACCOUNTS WHITELIST
+    match /branchAccounts/{accountId} {
+      allow get: if (isApprovedUser() && isValidId(accountId)) ||
+        (isVerified() && isValidId(accountId) && existing() != null && existing().email.lower() == request.auth.token.email.lower());
+      allow list: if isApprovedUser() || (
+        isVerified() && (
+          existing().email == request.auth.token.email ||
+          existing().email == request.auth.token.email.lower()
+        )
+      );
+      allow create: if isApprovedUser() && isValidId(accountId) && isValidBranchAccount(incoming()) && (
+        isPcAdmin() || isOrgAuthorized(incoming().organizationId)
+      );
+      allow update: if isApprovedUser() && isValidId(accountId) && isValidBranchAccount(incoming()) && (
+        isPcAdmin() || (
+          isOrgAuthorized(existing().organizationId) &&
+          incoming().id == existing().id &&
+          incoming().organizationId == existing().organizationId &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'approvedBy', 'approvalNote', 'rejectionReason', 'updatedAt'
+          ])
+        )
+      );
+      allow delete: if isApprovedUser() && isValidId(accountId) && (
+        isPcAdmin() || isOrgAuthorized(existing().organizationId)
+      );
+    }
+
+    // NOTIFICATIONS
+    match /notifications/{notificationId} {
+      allow get: if isApprovedUser() && isValidId(notificationId) && (
+        isPcAdmin() ||
+        existing().recipientUserId == request.auth.uid ||
+        existing().recipientOrgId == userDoc().organizationId
+      );
+      allow list: if isApprovedUser() && (
+        isPcAdmin() ||
+        existing().recipientUserId == request.auth.uid ||
+        existing().recipientOrgId == userDoc().organizationId
+      );
+      allow create: if isApprovedUser() && isValidId(notificationId) && isValidNotification(incoming());
+      allow update: if isApprovedUser() && isValidId(notificationId) && isValidNotification(incoming()) && (
+        isPcAdmin() || (
+          existing().recipientUserId == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])
+        )
+      );
+      allow delete: if isApprovedUser() && isValidId(notificationId) && (
+        isPcAdmin() || existing().recipientUserId == request.auth.uid
+      );
+    }
+
+    // AUDIT LOGS (Append-only)
+    match /auditLogs/{logId} {
+      allow get, list: if isSuperAdmin();
+      allow create: if isVerified() && isValidId(logId) && isValidAuditLog(incoming());
+      allow update, delete: if false;
+    }
+
+    // SYSTEM SETTINGS
+    match /systemSettings/{settingId} {
+      allow get: if isApprovedUser() && isValidId(settingId);
+      allow list: if isApprovedUser() && existing() != null;
+      allow create, update: if isSuperAdmin() && isValidId(settingId) && isValidSystemSetting(incoming());
+      allow delete: if isSuperAdmin() && isValidId(settingId);
+    }
+  }
+}

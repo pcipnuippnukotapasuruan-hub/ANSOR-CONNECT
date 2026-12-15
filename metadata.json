@@ -1,0 +1,8 @@
+{
+  "name": "ANSOR CONNECT",
+  "description": "Sistem Informasi dan Manajemen Organisasi Terintegrasi PC GP ANSOR Kota Pasuruan",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

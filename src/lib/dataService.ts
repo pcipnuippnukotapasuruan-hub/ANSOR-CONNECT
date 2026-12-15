@@ -1,0 +1,1081 @@
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  serverTimestamp,
+  writeBatch,
+} from 'firebase/firestore';
+import { db, auth } from './firebase.ts';
+import { handleFirestoreError, OperationType } from './firestoreErrors.ts';
+import {
+  Member,
+  Alumni,
+  Program,
+  Letter,
+  Disposition,
+  TalentProfile,
+  Partner,
+  Opportunity,
+  News,
+  Organization,
+  KorwilInfo,
+  BranchAccount,
+  BranchAccountStatus,
+  AuditLog,
+  OrgType,
+  UserRole,
+} from '../types/index.ts';
+import { INITIAL_ORGANIZATIONS, DEFAULT_WILAYAH_LIST, ROOT_ORG_ID } from '../data/organizationsData.ts';
+import {
+  SEED_MEMBERS,
+  SEED_ALUMNI,
+  SEED_PROGRAMS,
+  SEED_LETTERS,
+  SEED_TALENTS,
+  SEED_PARTNERS,
+  SEED_OPPORTUNITIES,
+  SEED_NEWS,
+} from '../data/seedData.ts';
+
+export function stripUndefined<T>(value: T): T {
+  if (value === undefined || value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => stripUndefined(item)) as unknown as T;
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    // Preserve Date, Firestore FieldValue (e.g. serverTimestamp()), Timestamp, etc.
+    return value;
+  }
+  const result: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+    if (val !== undefined) {
+      result[key] = stripUndefined(val);
+    }
+  }
+  return result as T;
+}
+
+async function commitBatchedDeletes(docs: Array<{ ref: any }>, chunkSize = 400): Promise<number> {
+  let deleted = 0;
+  for (let i = 0; i < docs.length; i += chunkSize) {
+    const chunk = docs.slice(i, i + chunkSize);
+    const batch = writeBatch(db);
+    chunk.forEach((d) => {
+      batch.delete(d.ref);
+      deleted++;
+    });
+    await batch.commit();
+  }
+  return deleted;
+}
+
+async function commitBatchedSets<T extends { id: string }>(
+  colName: string,
+  items: T[],
+  chunkSize = 400,
+  extraFields?: Record<string, any>
+): Promise<void> {
+  for (let i = 0; i < items.length; i += chunkSize) {
+    const chunk = items.slice(i, i + chunkSize);
+    const batch = writeBatch(db);
+    chunk.forEach((item) => {
+      const payload = stripUndefined(extraFields ? { ...item, ...extraFields } : item);
+      batch.set(doc(db, colName, item.id), payload);
+    });
+    await batch.commit();
+  }
+}
+
+// Auto-seed or migrate legacy IPNU data to Ansor Kota Pasuruan if needed
+export async function seedInitialFirestoreData(): Promise<{ success: boolean; message: string }> {
+  if (!auth.currentUser) {
+    return { success: false, message: 'Pengguna belum terautentikasi.' };
+  }
+
+  try {
+    const demoSettingSnap = await getDoc(doc(db, 'systemSettings', 'demoConfig'));
+    if (demoSettingSnap.exists() && demoSettingSnap.data()?.demoPurged === true) {
+      return { success: true, message: 'Data demo telah dikosongkan oleh Super Admin.' };
+    }
+
+    const orgSnap = await getDocs(collection(db, 'organizations'));
+    const hasLegacyIpnu = orgSnap.docs.some((d) => d.id === 'pw-jatim' || d.id === 'pc-surabaya');
+    const hasAnsorRoot = orgSnap.docs.some((d) => d.id === ROOT_ORG_ID);
+
+    if (orgSnap.empty || (hasLegacyIpnu && !hasAnsorRoot)) {
+      if (hasLegacyIpnu && !hasAnsorRoot) {
+        // Clear legacy IPNU collections safely before writing Ansor Kota Pasuruan
+        const colsToReplace = [
+          'organizations',
+          'korwils',
+          'branchAccounts',
+          'members',
+          'alumni',
+          'programs',
+          'letters',
+          'dispositions',
+          'talentProfiles',
+          'partners',
+          'opportunities',
+          'news',
+        ];
+        for (const colName of colsToReplace) {
+          const snap = await getDocs(collection(db, colName));
+          if (!snap.empty) {
+            await commitBatchedDeletes(snap.docs);
+          }
+        }
+      }
+
+      await commitBatchedSets('organizations', INITIAL_ORGANIZATIONS, 400, {
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await commitBatchedSets('korwils', DEFAULT_WILAYAH_LIST, 400, {
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await commitBatchedSets('branchAccounts', generateDefaultBranchAccounts(), 400);
+      await commitBatchedSets('members', SEED_MEMBERS);
+      await commitBatchedSets('alumni', SEED_ALUMNI);
+      await commitBatchedSets('programs', SEED_PROGRAMS);
+      await commitBatchedSets('letters', SEED_LETTERS);
+      await commitBatchedSets('talentProfiles', SEED_TALENTS);
+      await commitBatchedSets('partners', SEED_PARTNERS);
+      await commitBatchedSets('opportunities', SEED_OPPORTUNITIES);
+      await commitBatchedSets('news', SEED_NEWS);
+
+      await setDoc(doc(db, 'systemSettings', 'demoConfig'), {
+        demoPurged: false,
+        brand: 'ANSOR CONNECT',
+        migratedToAnsorPasuruan: true,
+        seededAt: serverTimestamp(),
+      });
+
+      return {
+        success: true,
+        message: 'Berhasil menginisialisasi PC GP ANSOR Kota Pasuruan, 4 PAC Kecamatan, dan 34 PR Kelurahan ke Cloud Firestore.',
+      };
+    }
+
+    // Ensure korwils exist if missing
+    const korwilSnap = await getDocs(collection(db, 'korwils'));
+    if (korwilSnap.empty) {
+      await commitBatchedSets('korwils', DEFAULT_WILAYAH_LIST, 400, {
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    return { success: true, message: 'Database Firestore sudah terisi.' };
+  } catch (error: any) {
+    console.warn('Inisialisasi database Firestore dilewati atau gagal:', error?.message || error);
+    return {
+      success: false,
+      message: error?.message || 'Gagal inisialisasi database (pastikan akun memiliki izin Admin PC).',
+    };
+  }
+}
+
+// MEMBER CRUD
+export async function createMember(member: Omit<Member, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> {
+  const newId = `mem-${Date.now()}`;
+  const now = new Date().toISOString();
+  const docData = stripUndefined({
+    ...member,
+    id: newId,
+    createdAt: now,
+    updatedAt: now,
+  });
+  try {
+    await setDoc(doc(db, 'members', newId), docData);
+    return newId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `members/${newId}`);
+  }
+}
+
+export async function updateMember(id: string, updates: Partial<Member>): Promise<void> {
+  try {
+    await updateDoc(
+      doc(db, 'members', id),
+      stripUndefined({
+        ...updates,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `members/${id}`);
+  }
+}
+
+export async function deleteMember(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'members', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `members/${id}`);
+  }
+}
+
+export async function convertMemberToAlumni(
+  member: Member,
+  alumniDetails: {
+    currentJob: string;
+    institution: string;
+    jobTitle: string;
+    expertiseArea: string;
+    competencies: string;
+    willingToContribute: boolean;
+  }
+): Promise<string> {
+  const alumniId = `alm-${Date.now()}`;
+  const now = new Date().toISOString();
+
+  const newAlumni = stripUndefined<Alumni>({
+    id: alumniId,
+    fullName: member.fullName,
+    photoUrl: member.photoUrl,
+    joinYear: member.joinedDate ? member.joinedDate.slice(0, 4) : '2020',
+    servicePeriod: member.period || '2022-2024',
+    lastRoleTitle: member.roleTitle,
+    organizationId: member.organizationId,
+    organizationName: member.organizationName,
+    cadreHistory: member.cadreHistory || member.cadreLevel,
+    lastEducation: member.education,
+    currentJob: alumniDetails.currentJob,
+    institution: alumniDetails.institution,
+    jobTitle: alumniDetails.jobTitle,
+    expertiseArea: alumniDetails.expertiseArea,
+    competencies: alumniDetails.competencies,
+    whatsapp: member.whatsapp,
+    email: member.email,
+    domicile: member.cityKabupaten,
+    status: 'active',
+    willingToContribute: alumniDetails.willingToContribute,
+    memberIdRef: member.id,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'alumni', alumniId), newAlumni);
+    batch.update(doc(db, 'members', member.id), {
+      status: 'alumni',
+      updatedAt: now,
+    });
+    await batch.commit();
+    return alumniId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'alumni_mutation');
+  }
+}
+
+// PROGRAM CRUD
+export async function createProgram(program: Omit<Program, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> {
+  const newId = `prg-${Date.now()}`;
+  const now = new Date().toISOString();
+  const docData = stripUndefined({
+    ...program,
+    id: newId,
+    createdAt: now,
+    updatedAt: now,
+  });
+  try {
+    await setDoc(doc(db, 'programs', newId), docData);
+    return newId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `programs/${newId}`);
+  }
+}
+
+export async function updateProgram(id: string, updates: Partial<Program>): Promise<void> {
+  try {
+    await updateDoc(
+      doc(db, 'programs', id),
+      stripUndefined({
+        ...updates,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `programs/${id}`);
+  }
+}
+
+export async function deleteProgram(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'programs', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `programs/${id}`);
+  }
+}
+
+// ALUMNI CRUD
+export async function createAlumni(alumni: Omit<Alumni, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> {
+  const newId = `alm-${Date.now()}`;
+  const now = new Date().toISOString();
+  const docData = stripUndefined({
+    ...alumni,
+    id: newId,
+    createdAt: now,
+    updatedAt: now,
+  });
+  try {
+    await setDoc(doc(db, 'alumni', newId), docData);
+    return newId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `alumni/${newId}`);
+  }
+}
+
+export async function updateAlumni(id: string, updates: Partial<Alumni>): Promise<void> {
+  try {
+    await updateDoc(
+      doc(db, 'alumni', id),
+      stripUndefined({
+        ...updates,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `alumni/${id}`);
+  }
+}
+
+export async function deleteAlumni(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'alumni', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `alumni/${id}`);
+  }
+}
+
+// LETTER CRUD
+export async function createLetter(letter: Omit<Letter, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> {
+  const newId = `ltr-${Date.now()}`;
+  const now = new Date().toISOString();
+  const docData = stripUndefined({
+    ...letter,
+    id: newId,
+    createdAt: now,
+    updatedAt: now,
+  });
+  try {
+    await setDoc(doc(db, 'letters', newId), docData);
+    return newId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `letters/${newId}`);
+  }
+}
+
+export async function updateLetter(id: string, updates: Partial<Letter>): Promise<void> {
+  try {
+    await updateDoc(
+      doc(db, 'letters', id),
+      stripUndefined({
+        ...updates,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `letters/${id}`);
+  }
+}
+
+export async function deleteLetter(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'letters', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `letters/${id}`);
+  }
+}
+
+// DISPOSITION CRUD
+export async function createDisposition(disp: Omit<Disposition, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> {
+  const newId = `dsp-${Date.now()}`;
+  const now = new Date().toISOString();
+  const docData = stripUndefined({
+    ...disp,
+    id: newId,
+    createdAt: now,
+    updatedAt: now,
+  });
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'dispositions', newId), docData);
+    batch.update(doc(db, 'letters', disp.letterId), {
+      status: 'dispositioned',
+      updatedAt: now,
+    });
+    await batch.commit();
+    return newId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `dispositions/${newId}`);
+  }
+}
+
+// TALENT PROFILE CRUD
+export async function createTalentProfile(talent: Omit<TalentProfile, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> {
+  const newId = `tlt-${Date.now()}`;
+  const now = new Date().toISOString();
+  const docData = stripUndefined({
+    ...talent,
+    id: newId,
+    createdAt: now,
+    updatedAt: now,
+  });
+  try {
+    await setDoc(doc(db, 'talentProfiles', newId), docData);
+    return newId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `talentProfiles/${newId}`);
+  }
+}
+
+export async function updateTalentProfile(id: string, updates: Partial<TalentProfile>): Promise<void> {
+  try {
+    await updateDoc(
+      doc(db, 'talentProfiles', id),
+      stripUndefined({
+        ...updates,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `talentProfiles/${id}`);
+  }
+}
+
+export async function deleteTalentProfile(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'talentProfiles', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `talentProfiles/${id}`);
+  }
+}
+
+// PARTNER CRUD
+export async function createPartner(partner: Omit<Partner, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> {
+  const newId = `ptn-${Date.now()}`;
+  const now = new Date().toISOString();
+  const docData = stripUndefined({
+    ...partner,
+    id: newId,
+    createdAt: now,
+    updatedAt: now,
+  });
+  try {
+    await setDoc(doc(db, 'partners', newId), docData);
+    return newId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `partners/${newId}`);
+  }
+}
+
+export async function updatePartner(id: string, updates: Partial<Partner>): Promise<void> {
+  try {
+    await updateDoc(
+      doc(db, 'partners', id),
+      stripUndefined({
+        ...updates,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `partners/${id}`);
+  }
+}
+
+export async function deletePartner(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'partners', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `partners/${id}`);
+  }
+}
+
+// OPPORTUNITY CRUD
+export async function createOpportunity(opp: Omit<Opportunity, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> {
+  const newId = `opp-${Date.now()}`;
+  const now = new Date().toISOString();
+  const docData = stripUndefined({
+    ...opp,
+    id: newId,
+    createdAt: now,
+    updatedAt: now,
+  });
+  try {
+    await setDoc(doc(db, 'opportunities', newId), docData);
+    return newId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `opportunities/${newId}`);
+  }
+}
+
+export async function updateOpportunity(id: string, updates: Partial<Opportunity>): Promise<void> {
+  try {
+    await updateDoc(
+      doc(db, 'opportunities', id),
+      stripUndefined({
+        ...updates,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `opportunities/${id}`);
+  }
+}
+
+export async function deleteOpportunity(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'opportunities', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `opportunities/${id}`);
+  }
+}
+
+// NEWS CRUD
+export async function createNews(news: Omit<News, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> {
+  const newId = `nws-${Date.now()}`;
+  const now = new Date().toISOString();
+  const docData = stripUndefined({
+    ...news,
+    id: newId,
+    createdAt: now,
+    updatedAt: now,
+  });
+  try {
+    await setDoc(doc(db, 'news', newId), docData);
+    return newId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `news/${newId}`);
+  }
+}
+
+export async function updateNews(id: string, updates: Partial<News>): Promise<void> {
+  try {
+    await updateDoc(
+      doc(db, 'news', id),
+      stripUndefined({
+        ...updates,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `news/${id}`);
+  }
+}
+
+export async function deleteNews(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'news', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `news/${id}`);
+  }
+}
+
+// ==========================================
+// SUPER ADMIN: AUDIT LOGGING
+// ==========================================
+export async function recordAuditLog(log: Omit<AuditLog, 'id' | 'timestamp'>): Promise<void> {
+  try {
+    const id = `log-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    await setDoc(
+      doc(db, 'auditLogs', id),
+      stripUndefined({
+        ...log,
+        id,
+        timestamp: new Date().toISOString(),
+      })
+    );
+  } catch (err) {
+    console.warn('Gagal mencatat audit log:', err);
+  }
+}
+
+// ==========================================
+// SUPER ADMIN: HAPUS & RESET DATA DEMO
+// ==========================================
+
+export async function purgeAllDemoData(
+  adminEmail: string
+): Promise<{ success: boolean; message: string; deletedCount: number }> {
+  try {
+    const collectionsToPurge = [
+      'members',
+      'alumni',
+      'programs',
+      'letters',
+      'dispositions',
+      'talentProfiles',
+      'partners',
+      'opportunities',
+      'news',
+    ];
+
+    let totalDeleted = 0;
+
+    for (const colName of collectionsToPurge) {
+      const snap = await getDocs(collection(db, colName));
+      if (!snap.empty) {
+        totalDeleted += await commitBatchedDeletes(snap.docs, 400);
+      }
+    }
+
+    await setDoc(
+      doc(db, 'systemSettings', 'demoConfig'),
+      {
+        demoPurged: true,
+        purgedAt: new Date().toISOString(),
+        purgedBy: adminEmail,
+        deletedCount: totalDeleted,
+      },
+      { merge: true }
+    );
+
+    await recordAuditLog({
+      userId: auth.currentUser?.uid || 'super-admin',
+      userEmail: adminEmail,
+      action: 'PURGE_ALL_DEMO_DATA',
+      entityType: 'DATABASE',
+      entityId: 'ALL_COLLECTIONS',
+      organizationId: ROOT_ORG_ID,
+      details: `Super Admin mengosongkan ${totalDeleted} dokumen demo transaksional. Database siap untuk data riil Kota Pasuruan.`,
+    });
+
+    return {
+      success: true,
+      message: `Seluruh data demo (${totalDeleted} dokumen) berhasil dihapus bersih. Struktur PC, 4 PAC, dan 34 PR tetap utuh.`,
+      deletedCount: totalDeleted,
+    };
+  } catch (err: any) {
+    handleFirestoreError(err, OperationType.DELETE, 'multiple_collections');
+    return {
+      success: false,
+      message: `Gagal mengosongkan data demo: ${err.message || err}`,
+      deletedCount: 0,
+    };
+  }
+}
+
+export async function resetToInitialDemoData(
+  adminEmail: string
+): Promise<{ success: boolean; message: string }> {
+  try {
+    await purgeAllDemoData(adminEmail);
+
+    await commitBatchedSets('organizations', INITIAL_ORGANIZATIONS, 400, {
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await commitBatchedSets('korwils', DEFAULT_WILAYAH_LIST, 400, {
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await commitBatchedSets('members', SEED_MEMBERS);
+    await commitBatchedSets('alumni', SEED_ALUMNI);
+    await commitBatchedSets('programs', SEED_PROGRAMS);
+    await commitBatchedSets('letters', SEED_LETTERS);
+    await commitBatchedSets('talentProfiles', SEED_TALENTS);
+    await commitBatchedSets('partners', SEED_PARTNERS);
+    await commitBatchedSets('opportunities', SEED_OPPORTUNITIES);
+    await commitBatchedSets('news', SEED_NEWS);
+
+    await setDoc(
+      doc(db, 'systemSettings', 'demoConfig'),
+      {
+        demoPurged: false,
+        resetAt: new Date().toISOString(),
+        resetBy: adminEmail,
+      },
+      { merge: true }
+    );
+
+    await recordAuditLog({
+      userId: auth.currentUser?.uid || 'super-admin',
+      userEmail: adminEmail,
+      action: 'RESET_TO_DEMO_DATA',
+      entityType: 'DATABASE',
+      entityId: 'ALL_COLLECTIONS',
+      organizationId: ROOT_ORG_ID,
+      details: `Super Admin memulihkan data awal PC GP ANSOR Kota Pasuruan (4 PAC & 34 PR).`,
+    });
+
+    return {
+      success: true,
+      message: 'Data default berhasil dipulihkan untuk PC GP ANSOR Kota Pasuruan, 4 PAC, dan 34 PR Kelurahan.',
+    };
+  } catch (err: any) {
+    handleFirestoreError(err, OperationType.WRITE, 'reset_demo');
+    return {
+      success: false,
+      message: `Gagal memulihkan data demo: ${err.message || err}`,
+    };
+  }
+}
+
+// ==========================================
+// USER REGISTRATION APPROVAL FUNCTIONS
+// ==========================================
+
+export async function approveUserRegistration(
+  userId: string,
+  role: UserRole,
+  organizationId: string,
+  organizationName: string,
+  organizationLevel: OrgType,
+  approverEmail: string
+): Promise<void> {
+  try {
+    const userRef = doc(db, 'users', userId);
+    await updateDoc(userRef, {
+      status: 'approved',
+      role,
+      organizationId,
+      organizationName,
+      organizationLevel,
+      approvedBy: approverEmail,
+      approvedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    await recordAuditLog({
+      userId: auth.currentUser?.uid || 'super-admin',
+      userEmail: approverEmail,
+      action: 'APPROVE_USER_REGISTRATION',
+      entityType: 'USER',
+      entityId: userId,
+      organizationId,
+      details: `Super Admin menyetujui akses akun ${userId} sebagai ${role} pada ${organizationName}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${userId}`);
+  }
+}
+
+export async function rejectUserRegistration(
+  userId: string,
+  reason: string,
+  approverEmail: string
+): Promise<void> {
+  try {
+    const userRef = doc(db, 'users', userId);
+    await updateDoc(userRef, {
+      status: 'rejected',
+      rejectionReason: reason,
+      updatedAt: new Date().toISOString(),
+    });
+
+    await recordAuditLog({
+      userId: auth.currentUser?.uid || 'super-admin',
+      userEmail: approverEmail,
+      action: 'REJECT_USER_REGISTRATION',
+      entityType: 'USER',
+      entityId: userId,
+      organizationId: ROOT_ORG_ID,
+      details: `Super Admin menolak akses akun ${userId}. Alasan: ${reason}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${userId}`);
+  }
+}
+
+export async function updateUserRequestData(
+  userId: string,
+  updates: { phone?: string; requestedOrgId?: string; requestedOrgName?: string; requestedNote?: string }
+): Promise<void> {
+  try {
+    const userRef = doc(db, 'users', userId);
+    await updateDoc(
+      userRef,
+      stripUndefined({
+        ...updates,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${userId}`);
+  }
+}
+
+// ==========================================
+// KELOLA AKUN & EMAIL PAC / PR DENGAN PERSETUJUAN
+// ==========================================
+
+export function generateDefaultBranchAccounts(): BranchAccount[] {
+  return INITIAL_ORGANIZATIONS.filter((o) => o.type === 'PAC' || o.type === 'PR').map((org) => ({
+    id: `acc-${org.id}`,
+    organizationId: org.id,
+    organizationName: org.name,
+    email: org.email.trim().toLowerCase(),
+    adminName: org.chairman || `Admin ${org.code}`,
+    phone: org.phone,
+    role: org.type === 'PAC' ? 'ADMIN_PAC' : 'ADMIN_PR',
+    status: 'approved',
+    requestedBy: 'Sistem Terpadu PC GP ANSOR Kota Pasuruan',
+    approvedBy: org.chairman,
+    approvalNote: `Akun resmi bawaan ${org.type}`,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  }));
+}
+
+export async function saveBranchAccount(account: BranchAccount, requesterEmail: string): Promise<void> {
+  try {
+    const cleanAccount = stripUndefined({
+      ...account,
+      email: account.email.trim().toLowerCase(),
+      updatedAt: new Date().toISOString(),
+    });
+    await setDoc(doc(db, 'branchAccounts', account.id), cleanAccount);
+
+    await recordAuditLog({
+      userId: auth.currentUser?.uid || 'admin',
+      userEmail: requesterEmail,
+      action: account.status === 'pending_branch_approval' ? 'REQUEST_BRANCH_ACCOUNT' : 'SAVE_BRANCH_ACCOUNT',
+      entityType: 'BRANCH_ACCOUNT',
+      entityId: account.id,
+      organizationId: account.organizationId,
+      details: `Pengaturan akun ${account.organizationName} untuk email ${cleanAccount.email} status: ${account.status}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `branchAccounts/${account.id}`);
+  }
+}
+
+export async function updateBranchAccountApproval(
+  accountId: string,
+  status: BranchAccountStatus,
+  approverName: string,
+  approverEmail: string,
+  note?: string
+): Promise<void> {
+  try {
+    await updateDoc(
+      doc(db, 'branchAccounts', accountId),
+      stripUndefined({
+        status,
+        approvedBy: approverName,
+        approvalNote: note || (status === 'approved' ? 'Disetujui oleh Pimpinan Wilayah/Cabang' : 'Ditolak oleh Pimpinan'),
+        updatedAt: new Date().toISOString(),
+      })
+    );
+
+    await recordAuditLog({
+      userId: auth.currentUser?.uid || 'branch-admin',
+      userEmail: approverEmail,
+      action: status === 'approved' ? 'APPROVE_BRANCH_ACCOUNT' : 'REJECT_BRANCH_ACCOUNT',
+      entityType: 'BRANCH_ACCOUNT',
+      entityId: accountId,
+      organizationId: ROOT_ORG_ID,
+      details: `Pimpinan ${status === 'approved' ? 'menyetujui' : 'menolak'} akun ${accountId}. Catatan: ${note || '-'}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `branchAccounts/${accountId}`);
+  }
+}
+
+export async function deleteBranchAccount(accountId: string, userEmail: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'branchAccounts', accountId));
+    await recordAuditLog({
+      userId: auth.currentUser?.uid || 'admin',
+      userEmail,
+      action: 'DELETE_BRANCH_ACCOUNT',
+      entityType: 'BRANCH_ACCOUNT',
+      entityId: accountId,
+      organizationId: ROOT_ORG_ID,
+      details: `Akun pimpinan ${accountId} dihapus.`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `branchAccounts/${accountId}`);
+  }
+}
+
+// ==========================================
+// KELOLA ORGANISASI (PC, PAC, PR)
+// ==========================================
+
+export async function saveOrganization(org: Organization, userEmail: string): Promise<void> {
+  try {
+    const orgRef = doc(db, 'organizations', org.id);
+    await setDoc(
+      orgRef,
+      stripUndefined({
+        ...org,
+        updatedAt: new Date().toISOString(),
+      }),
+      { merge: true }
+    );
+
+    await recordAuditLog({
+      userId: auth.currentUser?.uid || 'super-admin',
+      userEmail,
+      action: 'UPDATE_ORGANIZATION',
+      entityType: 'ORGANIZATION',
+      entityId: org.id,
+      organizationId: org.id,
+      details: `Super Admin memperbarui data unit: ${org.name} (${org.code}), Kecamatan: ${org.region}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `organizations/${org.id}`);
+    throw err;
+  }
+}
+
+export async function createOrganization(
+  org: Omit<Organization, 'id' | 'updatedAt'>,
+  userEmail: string
+): Promise<string> {
+  const prefix = org.type === 'PAC' ? 'pac' : org.type === 'PR' ? 'pr' : 'pc';
+  const newId = `${prefix}-${org.code.toLowerCase().replace(/[^a-z0-9]/g, '')}-${Date.now().toString().slice(-4)}`;
+  const now = new Date().toISOString();
+  const fullOrg = stripUndefined<Organization>({
+    ...org,
+    id: newId,
+    updatedAt: now,
+  });
+  try {
+    await setDoc(doc(db, 'organizations', newId), fullOrg);
+    await recordAuditLog({
+      userId: auth.currentUser?.uid || 'super-admin',
+      userEmail,
+      action: 'CREATE_ORGANIZATION',
+      entityType: 'ORGANIZATION',
+      entityId: newId,
+      organizationId: newId,
+      details: `Super Admin menambahkan entitas baru: ${fullOrg.name} (${fullOrg.code}) di Kec. ${fullOrg.region}`,
+    });
+    return newId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `organizations/${newId}`);
+    throw err;
+  }
+}
+
+export async function deleteOrganization(orgId: string, userEmail: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'organizations', orgId));
+    await recordAuditLog({
+      userId: auth.currentUser?.uid || 'super-admin',
+      userEmail,
+      action: 'DELETE_ORGANIZATION',
+      entityType: 'ORGANIZATION',
+      entityId: orgId,
+      organizationId: orgId,
+      details: `Super Admin menghapus entitas pimpinan: ${orgId}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `organizations/${orgId}`);
+    throw err;
+  }
+}
+
+// ==========================================
+// KELOLA WILAYAH KECAMATAN (disimpan pada koleksi 'korwils')
+// ==========================================
+
+export async function saveKorwil(korwil: KorwilInfo, userEmail: string): Promise<void> {
+  try {
+    const kRef = doc(db, 'korwils', korwil.id);
+    await setDoc(
+      kRef,
+      stripUndefined({
+        ...korwil,
+        updatedAt: new Date().toISOString(),
+      }),
+      { merge: true }
+    );
+
+    await recordAuditLog({
+      userId: auth.currentUser?.uid || 'super-admin',
+      userEmail,
+      action: 'SAVE_KECAMATAN',
+      entityType: 'KECAMATAN',
+      entityId: korwil.id,
+      organizationId: ROOT_ORG_ID,
+      details: `Super Admin menyimpan data Wilayah Kecamatan: ${korwil.name}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `korwils/${korwil.id}`);
+    throw err;
+  }
+}
+
+export async function renameKorwil(oldName: string, newName: string, userEmail: string): Promise<void> {
+  try {
+    const korwilsSnap = await getDocs(collection(db, 'korwils'));
+    const targetDoc = korwilsSnap.docs.find((d) => d.data().name?.toLowerCase() === oldName.toLowerCase());
+
+    if (targetDoc) {
+      await updateDoc(targetDoc.ref, {
+        name: newName,
+        updatedAt: new Date().toISOString(),
+      });
+    } else {
+      const id = `kec-${newName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+      await setDoc(doc(db, 'korwils', id), {
+        id,
+        name: newName,
+        color: '#10b981',
+        description: `Wilayah Kecamatan ${newName}, Kota Pasuruan`,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+
+    const orgsSnap = await getDocs(collection(db, 'organizations'));
+    const batch = writeBatch(db);
+    let updatedCount = 0;
+    orgsSnap.docs.forEach((docSnap) => {
+      const data = docSnap.data();
+      if (data.region === oldName) {
+        batch.update(docSnap.ref, { region: newName, updatedAt: new Date().toISOString() });
+        updatedCount++;
+      }
+    });
+    if (updatedCount > 0) {
+      await batch.commit();
+    }
+
+    await recordAuditLog({
+      userId: auth.currentUser?.uid || 'super-admin',
+      userEmail,
+      action: 'RENAME_KECAMATAN',
+      entityType: 'KECAMATAN',
+      entityId: oldName,
+      organizationId: ROOT_ORG_ID,
+      details: `Super Admin mengubah nama Kecamatan "${oldName}" menjadi "${newName}" (${updatedCount} pimpinan disinkronkan).`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `korwils/${oldName}`);
+    throw err;
+  }
+}
+
+export async function deleteKorwil(korwilId: string, korwilName: string, userEmail: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'korwils', korwilId));
+    await recordAuditLog({
+      userId: auth.currentUser?.uid || 'super-admin',
+      userEmail,
+      action: 'DELETE_KECAMATAN',
+      entityType: 'KECAMATAN',
+      entityId: korwilId,
+      organizationId: ROOT_ORG_ID,
+      details: `Super Admin menghapus data Wilayah Kecamatan: ${korwilName} (${korwilId})`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `korwils/${korwilId}`);
+    throw err;
+  }
+}

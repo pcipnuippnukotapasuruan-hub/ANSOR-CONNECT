@@ -1,0 +1,1026 @@
+# PENGEMBANGAN APLIKASI IPNU JATIM CONNECT
+## Integrated Organization Management System
+### Pimpinan Wilayah Ikatan Pelajar Nahdlatul Ulama Jawa Timur
+
+Bertindaklah sebagai Senior Full-Stack Developer, Software Architect, UI/UX Designer, Firebase Specialist, Database Engineer, dan System Security Engineer.
+
+Saya ingin membangun sebuah aplikasi website profesional bernama:
+
+**IPNU JATIM CONNECT**
+*Integrated Organization Management System*
+
+Aplikasi ini merupakan sistem informasi dan manajemen organisasi terintegrasi untuk Pimpinan Wilayah IPNU Jawa Timur (PW IPNU Jawa Timur) yang memiliki 44 Pimpinan Cabang (PC) IPNU di seluruh kabupaten/kota di Jawa Timur.
+
+Aplikasi harus menghubungkan PW dan seluruh PC dalam satu sistem dengan database terpusat, sinkronisasi realtime, manajemen keanggotaan, alumni, program kerja, distribusi kader, persuratan digital, serta publikasi kegiatan organisasi.
+
+Aplikasi harus benar-benar berfungsi sebagai sistem produksi, bukan sekadar desain UI, prototype, atau dashboard dummy.
+
+---
+
+# A. TUJUAN DAN KONSEP SISTEM
+
+Bangun sebuah platform digital organisasi yang memiliki tujuan:
+
+1. Mengelola database anggota IPNU tingkat PW dan 44 PC.
+2. Mengelola database alumni IPNU tingkat PW dan 44 PC.
+3. Mengelola dan memonitor program kerja PW dan PC.
+4. Mengembangkan sistem distribusi kader berdasarkan kompetensi, potensi, keahlian, dan minat kader ke berbagai instansi pemerintah, lembaga, perusahaan, maupun bidang usaha.
+5. Membangun sistem surat-menyurat digital dua arah antara PW dan PC.
+6. Menjadi pusat informasi, dokumentasi, dan publikasi kegiatan PW IPNU Jawa Timur.
+7. Memberikan akses organisasi menggunakan akun Google/Gmail yang terverifikasi dan mendapatkan otorisasi.
+8. Menyediakan dashboard monitoring organisasi secara realtime.
+
+Prinsip utama:
+- Satu aplikasi.
+- Satu sistem database terintegrasi.
+- Sinkronisasi realtime PW dan PC.
+- Hak akses berdasarkan struktur organisasi.
+- Keamanan data organisasi.
+- Mudah digunakan melalui komputer maupun smartphone.
+
+# B. TEKNOLOGI YANG DIGUNAKAN
+
+Gunakan teknologi berikut:
+
+1. Frontend: React + TypeScript.
+2. Styling: Tailwind CSS.
+3. UI Components: komponen modern, konsisten, reusable.
+4. Backend: Firebase.
+5. Database: Cloud Firestore.
+6. Authentication: Firebase Authentication dengan Google Sign-In.
+7. File Storage: Firebase Cloud Storage.
+8. Backend Functions: Firebase Cloud Functions.
+9. AI Processing: Gemini API untuk membaca dan mengekstrak informasi surat dari PDF/JPEG/PNG.
+10. Deployment: Firebase Hosting atau platform hosting yang kompatibel.
+
+Pastikan seluruh konfigurasi Firebase menggunakan environment variables atau konfigurasi aman.
+
+Jangan pernah menanamkan Gemini API Key maupun kredensial rahasia di frontend.
+
+Gunakan Cloud Functions untuk proses yang memerlukan akses rahasia atau hak istimewa.
+
+Gunakan Firestore realtime listener untuk fitur yang memang membutuhkan sinkronisasi langsung.
+
+# C. SISTEM LOGIN DAN HAK AKSES
+
+Sistem login wajib menggunakan akun Google/Gmail.
+
+Jangan menyediakan pendaftaran akun bebas untuk publik.
+
+Gunakan mekanisme:
+- Google Sign-In.
+- Verifikasi email.
+- Daftar email yang diizinkan (email whitelist).
+- Persetujuan administrator untuk aktivasi akun.
+- Pemetaan email dengan identitas organisasi.
+- Pembatasan akses berdasarkan role dan PC masing-masing.
+- Logout dan pengelolaan sesi.
+- Opsi MFA jika tersedia dan diperlukan.
+
+Buat sistem role sebagai berikut:
+
+1. SUPER ADMIN PW
+   - Memiliki akses penuh seluruh sistem.
+   - Mengelola seluruh data PW dan 44 PC.
+   - Mengelola akun pengguna.
+   - Menetapkan administrator PC.
+   - Melihat semua laporan dan statistik.
+   - Mengatur konfigurasi sistem.
+
+2. ADMIN PW
+   - Mengelola database organisasi tingkat wilayah.
+   - Mengelola surat keluar dan masuk.
+   - Mengelola program PW.
+   - Mengelola publikasi dan dokumentasi.
+   - Memantau perkembangan seluruh PC sesuai izin.
+
+3. PENGURUS PW
+   - Mengakses data dan informasi organisasi sesuai departemen dan kewenangannya.
+   - Melihat laporan.
+   - Mengelola data sesuai izin yang diberikan.
+
+4. ADMIN PC
+   - Mengelola database anggota PC masing-masing.
+   - Mengelola alumni PC masing-masing.
+   - Mengelola program kerja PC.
+   - Mengirim dan menerima surat.
+   - Mengunggah dokumentasi kegiatan.
+   - Mengelola profil PC.
+
+5. PENGURUS PC
+   - Mengakses data organisasi PC masing-masing sesuai kewenangan.
+
+6. ALUMNI
+   - Jika diaktifkan, dapat mengakses profil dan layanan alumni sesuai kebijakan organisasi.
+
+7. VIEWER
+   - Hanya dapat melihat informasi yang memang diizinkan.
+
+PENTING:
+Setiap PC hanya boleh mengelola data PC miliknya sendiri.
+
+PC tidak boleh melihat, mengubah, atau menghapus data internal PC lain kecuali data yang memang dibagikan secara resmi.
+
+PW memiliki kewenangan monitoring terhadap seluruh PC.
+
+Semua hak akses wajib ditegakkan di backend dan Firestore Security Rules, bukan hanya menyembunyikan tombol di frontend.
+
+# D. MODUL 1 — DATABASE ANGGOTA IPNU
+
+Buat sistem database anggota dengan dua kategori utama:
+
+1. Anggota PW IPNU Jawa Timur.
+2. Anggota PC IPNU Kabupaten/Kota.
+
+Fitur:
+
+- Tambah anggota.
+- Edit anggota.
+- Detail anggota.
+- Nonaktifkan anggota.
+- Pindah kepengurusan.
+- Import Excel/CSV.
+- Export Excel/CSV/PDF.
+- Pencarian cepat.
+- Filter berdasarkan PC, kecamatan, jabatan, status, dan periode.
+- Upload foto anggota.
+- Riwayat keanggotaan.
+- Statistik anggota.
+
+Field database anggota:
+
+- ID anggota otomatis.
+- Nomor KTA jika tersedia.
+- Nama lengkap.
+- NIK (opsional, akses sangat terbatas).
+- Tempat lahir.
+- Tanggal lahir.
+- Jenis kelamin.
+- Alamat.
+- Kabupaten/kota.
+- Kecamatan.
+- Nomor WhatsApp.
+- Email.
+- Pendidikan.
+- Asal sekolah/kampus.
+- Jabatan organisasi.
+- Departemen.
+- Tingkatan kaderisasi.
+- Riwayat kaderisasi.
+- Masa khidmat.
+- Status keanggotaan.
+- Foto profil.
+- PC asal.
+- Tanggal bergabung.
+
+Tambahkan fitur statistik:
+
+- Jumlah anggota PW.
+- Jumlah anggota masing-masing PC.
+- Total anggota se-Jawa Timur.
+- Persebaran anggota berdasarkan kabupaten/kota.
+- Persebaran berdasarkan tingkat pendidikan.
+- Persebaran berdasarkan jenis kelamin.
+- Persebaran berdasarkan jenjang kaderisasi.
+
+Sediakan visualisasi grafik yang menarik.
+
+# E. MODUL 2 — DATABASE ALUMNI IPNU
+
+Buat database alumni terpisah dari database anggota aktif.
+
+Kategori:
+1. Alumni PW.
+2. Alumni PC.
+
+Field alumni:
+
+- ID alumni.
+- Nama lengkap.
+- Foto.
+- Tahun bergabung.
+- Periode kepengurusan.
+- Jabatan terakhir.
+- Asal PC.
+- Riwayat kaderisasi.
+- Pendidikan terakhir.
+- Pekerjaan saat ini.
+- Instansi/perusahaan.
+- Jabatan pekerjaan.
+- Bidang keahlian.
+- Kompetensi.
+- Nomor WhatsApp.
+- Email.
+- Domisili.
+- Status alumni.
+- Kesediaan berkontribusi untuk organisasi.
+
+Fitur:
+
+- Pencarian alumni.
+- Filter berdasarkan PC.
+- Filter berdasarkan tahun/periode.
+- Filter berdasarkan profesi.
+- Filter berdasarkan keahlian.
+- Riwayat perjalanan organisasi.
+- Alumni networking.
+- Import/export data.
+- Dashboard statistik alumni.
+
+Sediakan fitur perpindahan status anggota menjadi alumni dengan konfirmasi dan tanpa menghilangkan riwayat data keanggotaannya.
+
+# F. MODUL 3 — PROGRAM KERJA PW DAN PC
+
+Buat sistem manajemen program kerja organisasi.
+
+Kategori program:
+- Program kerja PW.
+- Program kerja PC.
+
+Setiap program memiliki data:
+
+- ID program.
+- Nama program.
+- Penanggung jawab.
+- Departemen.
+- Tingkat organisasi.
+- PC pelaksana jika ada.
+- Tujuan program.
+- Deskripsi kegiatan.
+- Sasaran kegiatan.
+- Waktu pelaksanaan.
+- Tanggal mulai.
+- Tanggal selesai.
+- Lokasi.
+- Anggaran jika diperlukan.
+- Target peserta.
+- Indikator keberhasilan.
+- Status program.
+- Dokumentasi.
+- Laporan hasil kegiatan.
+
+Status program:
+- Perencanaan.
+- Menunggu persetujuan.
+- Disetujui.
+- Sedang berjalan.
+- Selesai.
+- Ditunda.
+- Dibatalkan.
+
+Fitur unggulan:
+
+1. Kalender program kerja.
+2. Timeline kegiatan.
+3. Monitoring program PW.
+4. Monitoring program 44 PC.
+5. Persentase progres program.
+6. Laporan realisasi program.
+7. Upload proposal dan LPJ.
+8. Notifikasi kegiatan.
+9. Perbandingan rencana dan realisasi.
+10. Dashboard program kerja.
+
+PW dapat melihat perkembangan seluruh program PC.
+
+PC hanya dapat mengelola programnya sendiri.
+
+# G. MODUL 4 — DISTRIBUSI DAN PEMETAAN POTENSI KADER
+
+Buat modul unggulan bernama:
+
+**IPNU TALENT & CAREER CONNECT**
+
+Tujuan modul ini adalah memetakan potensi kader dan menghubungkan kader dengan peluang pengembangan karier, instansi pemerintah, lembaga, perusahaan, organisasi, maupun dunia usaha.
+
+Buat database potensi kader dengan kategori:
+
+1. Pendidikan dan akademisi.
+2. Pemerintahan dan birokrasi.
+3. Politik dan kebijakan publik.
+4. Hukum.
+5. Ekonomi dan bisnis.
+6. Teknologi informasi.
+7. Kesehatan.
+8. Pendidikan dan pesantren.
+9. Media dan komunikasi.
+10. Desain grafis dan industri kreatif.
+11. Kewirausahaan.
+12. Pertanian dan peternakan.
+13. Industri dan manufaktur.
+14. Sosial dan kemasyarakatan.
+15. Organisasi dan kepemimpinan.
+16. Bidang lainnya.
+
+Data kader:
+
+- Nama.
+- Asal PC.
+- Pendidikan.
+- Keahlian.
+- Kompetensi.
+- Sertifikasi.
+- Pengalaman kerja.
+- Portofolio.
+- Minat karier.
+- Potensi pengembangan.
+- Domisili.
+- Kontak.
+- CV.
+- Status ketersediaan.
+- Persetujuan untuk ditawarkan kepada mitra.
+
+Buat fitur:
+
+- Talent mapping.
+- Pencarian kader berdasarkan kompetensi.
+- Filter berdasarkan pendidikan dan bidang keahlian.
+- Direktori kader potensial.
+- Database mitra instansi.
+- Database perusahaan.
+- Database peluang kerja dan magang.
+- Database peluang beasiswa.
+- Database peluang kerja sama.
+- Riwayat rekomendasi kader.
+- Status distribusi kader.
+- Monitoring perkembangan kader.
+
+Alur distribusi:
+
+1. PW mengidentifikasi kebutuhan instansi atau mitra.
+2. PW melakukan pencarian kader berdasarkan kompetensi.
+3. Sistem menampilkan kandidat yang relevan.
+4. PW melakukan verifikasi dan seleksi.
+5. PW mengirimkan rekomendasi kepada mitra.
+6. Status rekomendasi dicatat.
+7. Perkembangan kader dimonitor.
+
+Status distribusi:
+- Terdata.
+- Siap direkomendasikan.
+- Dalam proses seleksi.
+- Direkomendasikan.
+- Diterima.
+- Ditempatkan.
+- Tidak lolos.
+- Selesai.
+
+Tambahkan fitur pencocokan kompetensi (talent matching) menggunakan algoritma berdasarkan kesesuaian keahlian, pendidikan, dan kebutuhan mitra.
+
+AI boleh membantu memberikan rekomendasi kandidat, tetapi keputusan akhir tetap dilakukan oleh pengurus.
+
+PENTING:
+Jangan membagikan data pribadi kader kepada pihak eksternal tanpa persetujuan kader dan otorisasi PW.
+
+# H. MODUL 5 — SISTEM PERSURATAN TERINTEGRASI
+
+Ini merupakan salah satu fitur paling penting dan harus dikembangkan secara serius.
+
+Buat modul:
+
+**IPNU SMART LETTER — Integrated Digital Correspondence System**
+
+Sistem harus melayani surat-menyurat dua arah:
+
+- PW ke PC.
+- PC ke PW.
+- PC ke PC melalui mekanisme yang disetujui PW.
+- Arsip surat organisasi.
+
+Sistem harus mampu mengelola surat masuk, surat keluar, disposisi, verifikasi, pengarsipan, pelacakan, dan pelaporan.
+
+## 1. Data dan identitas surat
+
+Setiap surat harus memiliki field:
+
+- ID surat otomatis.
+- Kode indeks.
+- Nomor surat.
+- Jenis surat.
+- Tingkat organisasi.
+- Asal surat.
+- Tujuan surat.
+- Perihal.
+- Kegiatan.
+- Tanggal terbit.
+- Tanggal kegiatan.
+- Waktu kegiatan.
+- Tempat kegiatan.
+- Penanggung jawab.
+- Penandatangan.
+- Jabatan penandatangan.
+- Lampiran.
+- File surat asli.
+- Keterangan.
+- Status surat.
+
+Buat sistem kode indeks yang dapat dikonfigurasi oleh Super Admin PW.
+
+Contoh kategori indeks (hanya contoh dan harus dapat diubah sesuai pedoman administrasi organisasi):
+
+- A: Organisasi.
+- B: Kaderisasi.
+- C: Pendidikan.
+- D: Pengembangan organisasi.
+- E: Administrasi dan kesekretariatan.
+- F: Keuangan.
+- G: Hubungan eksternal.
+- H: Kegiatan.
+- I: Rekomendasi.
+- J: Undangan.
+- K: Permohonan.
+- L: Laporan.
+
+Jangan menetapkan kode indeks sebagai standar resmi tanpa persetujuan admin. Semua kode harus dapat dikonfigurasi.
+
+## 2. Input surat manual
+
+Sediakan formulir input surat yang mudah digunakan.
+
+Pengguna bisa mengisi seluruh field secara manual.
+
+Nomor surat bisa:
+- Diisi manual.
+- Dibuat otomatis berdasarkan konfigurasi nomor surat.
+- Diperiksa agar tidak terjadi duplikasi.
+
+Sediakan konfigurasi penomoran berbeda untuk PW dan setiap PC.
+
+Jangan menganggap seluruh tingkatan organisasi harus memakai satu nomor urut yang sama.
+
+Gunakan transaksi Firestore atau mekanisme backend atomik untuk menjamin nomor surat unik meskipun beberapa admin membuat surat secara bersamaan.
+
+## 3. AI SMART LETTER READER — OCR DAN EKSTRAKSI OTOMATIS
+
+Kembangkan fitur unggulan menggunakan Gemini API.
+
+Pengguna cukup mengunggah:
+- PDF.
+- JPG.
+- JPEG.
+- PNG.
+
+Sistem membaca isi surat secara otomatis dan mencoba mengekstrak:
+
+1. Kode indeks.
+2. Nomor surat.
+3. Asal surat.
+4. Tujuan surat.
+5. Perihal.
+6. Kegiatan.
+7. Tanggal terbit.
+8. Tanggal kegiatan.
+9. Waktu kegiatan.
+10. Tempat kegiatan.
+11. Penanggung jawab.
+12. Nama penandatangan.
+13. Jabatan penandatangan.
+14. Lampiran.
+15. Isi atau ringkasan surat.
+
+Gunakan Gemini multimodal untuk membaca dokumen, termasuk PDF hasil scan dan foto surat.
+
+Alur kerja:
+
+1. Pengguna memilih file surat.
+2. Sistem mengunggah file ke Firebase Storage.
+3. Sistem mengirim dokumen ke backend untuk diproses Gemini.
+4. Gemini membaca dan mengekstrak informasi.
+5. Hasil ekstraksi dikembalikan dalam format JSON terstruktur.
+6. Sistem mengisi formulir secara otomatis.
+7. Pengguna memeriksa hasil pembacaan.
+8. Pengguna mengoreksi jika ada kesalahan.
+9. Pengguna mengonfirmasi penyimpanan.
+10. Data disimpan ke Firestore.
+
+PENTING:
+AI tidak boleh langsung menyimpan data surat tanpa konfirmasi pengguna.
+
+Berikan tingkat kepercayaan (confidence) setiap field jika memungkinkan.
+
+Jika tanggal, nomor, atau nama tidak terbaca, tampilkan tanda perlu verifikasi.
+
+Jika informasi tidak ditemukan, kosongkan field. Jangan mengarang data.
+
+Sediakan fitur:
+- Preview dokumen.
+- Preview hasil OCR.
+- Edit hasil ekstraksi.
+- Simpan data surat.
+- Proses ulang dokumen.
+- Riwayat pemrosesan.
+- Deteksi kemungkinan surat duplikat.
+
+## 4. Alur surat masuk dan keluar
+
+SURAT KELUAR PW:
+- Admin PW membuat surat.
+- Memilih PC atau tujuan.
+- Mengisi informasi surat.
+- Melampirkan dokumen.
+- Mengirim surat.
+- PC menerima notifikasi.
+- PC dapat mengunduh dan mengarsipkan surat.
+
+SURAT MASUK PW:
+- PC mengirim surat kepada PW.
+- Admin PW menerima notifikasi.
+- Surat masuk tercatat.
+- Admin PW dapat memverifikasi.
+- Surat dapat diteruskan untuk disposisi.
+
+SURAT KELUAR PC:
+- Admin PC membuat surat.
+- Surat dapat dikirim kepada PW.
+- Surat tercatat dalam arsip PC dan PW sesuai alur penerimaan.
+- PW dapat memantau surat yang masuk.
+
+SURAT MASUK PC:
+- PC menerima surat dari PW.
+- Sistem mencatat waktu penerimaan.
+- Surat dapat dibaca, diunduh, dan diarsipkan.
+
+## 5. Disposisi surat
+
+Buat fitur disposisi:
+
+- Nomor disposisi.
+- Surat terkait.
+- Tujuan disposisi.
+- Penerima disposisi.
+- Instruksi.
+- Prioritas.
+- Batas waktu.
+- Status tindak lanjut.
+- Catatan.
+- Riwayat disposisi.
+
+Status:
+- Baru.
+- Dibaca.
+- Didisposisikan.
+- Diproses.
+- Selesai.
+
+## 6. Dashboard persuratan
+
+Tampilkan:
+- Total surat masuk.
+- Total surat keluar.
+- Surat belum dibaca.
+- Surat menunggu verifikasi.
+- Surat dalam proses.
+- Surat selesai.
+- Surat berdasarkan PC.
+- Surat berdasarkan jenis.
+- Surat berdasarkan periode.
+
+Sediakan filter:
+- Nomor surat.
+- Kode indeks.
+- Asal surat.
+- Tujuan.
+- PC.
+- Perihal.
+- Kegiatan.
+- Rentang tanggal.
+- Status.
+
+## 7. Arsip surat digital
+
+Buat arsip surat yang rapi dan mudah dicari.
+
+Fitur:
+- Preview PDF/JPEG.
+- Download dokumen.
+- Pencarian cepat.
+- Kategori surat.
+- Arsip berdasarkan tahun.
+- Arsip berdasarkan PC.
+- Arsip berdasarkan jenis surat.
+- Riwayat perubahan.
+- Log aktivitas pengguna.
+
+Pastikan file asli tidak terhapus ketika data surat diperbarui.
+
+Buat sistem retensi arsip dan backup.
+
+# I. MODUL 6 — BERITA DAN DOKUMENTASI KEGIATAN
+
+Buat modul:
+
+**IPNU JATIM MEDIA CENTER**
+
+Modul ini berfungsi sebagai pusat informasi dan dokumentasi kegiatan organisasi.
+
+Admin PW dapat mempublikasikan:
+
+- Berita kegiatan.
+- Artikel organisasi.
+- Pengumuman.
+- Dokumentasi kegiatan.
+- Foto kegiatan.
+- Video kegiatan.
+- Informasi kaderisasi.
+- Informasi program PW.
+- Informasi kegiatan PC.
+
+Setiap publikasi memiliki:
+- Judul.
+- Kategori.
+- Isi berita.
+- Foto utama.
+- Galeri foto.
+- Video jika ada.
+- Penulis.
+- Tanggal publikasi.
+- Tag.
+- Asal kegiatan.
+- Tingkat organisasi.
+- Status publikasi.
+
+Buat tampilan seperti portal berita modern.
+
+Semua PC yang telah login dapat melihat publikasi PW.
+
+Tambahkan:
+- Like atau apresiasi.
+- Komentar jika diaktifkan.
+- Bagikan berita.
+- Bookmark.
+- Notifikasi publikasi baru.
+- Dokumentasi berdasarkan kategori.
+- Dokumentasi berdasarkan PC.
+- Timeline kegiatan organisasi.
+
+PC juga dapat mengirim berita dan dokumentasi kepada PW untuk proses moderasi sebelum dipublikasikan.
+
+Sediakan dua jenis publikasi:
+1. Internal organisasi.
+2. Publikasi umum yang dapat dibuka publik jika disetujui admin.
+
+# J. MODUL 7 — DASHBOARD MONITORING PW DAN PC
+
+Buat dashboard utama yang informatif dan modern.
+
+Dashboard PW menampilkan:
+
+- Total 44 PC.
+- Jumlah PC aktif.
+- Jumlah anggota seluruh Jawa Timur.
+- Jumlah alumni.
+- Jumlah program PW.
+- Jumlah program PC.
+- Jumlah surat masuk.
+- Jumlah surat keluar.
+- Jumlah kader terpetakan.
+- Jumlah kader terdistribusi.
+- Jumlah berita dan dokumentasi.
+- Aktivitas terbaru.
+- Grafik perkembangan organisasi.
+- Status pengisian database masing-masing PC.
+
+Buat visualisasi peta Jawa Timur yang menampilkan 38 kabupaten/kota sebagai wilayah administrasi dan 44 PC sebagai entitas organisasi.
+
+Peta harus memungkinkan admin melihat:
+- Persebaran PC.
+- Jumlah anggota.
+- Jumlah alumni.
+- Aktivitas program.
+- Status kelengkapan data.
+
+Dashboard PC menampilkan:
+- Profil PC.
+- Jumlah anggota.
+- Jumlah alumni.
+- Program kerja.
+- Surat masuk.
+- Surat keluar.
+- Kader potensial.
+- Dokumentasi kegiatan.
+- Notifikasi terbaru.
+
+Setiap dashboard harus menampilkan data sesuai hak akses pengguna.
+
+# K. MODUL 8 — NOTIFIKASI DAN KOMUNIKASI
+
+Buat sistem notifikasi internal realtime.
+
+Notifikasi untuk:
+- Surat baru dari PW.
+- Surat baru dari PC.
+- Surat belum dibaca.
+- Disposisi baru.
+- Program disetujui.
+- Jadwal kegiatan.
+- Pengumuman PW.
+- Berita terbaru.
+- Permintaan pembaruan data.
+- Pemberitahuan administrasi.
+
+Sediakan:
+- Notification Center.
+- Badge jumlah notifikasi belum dibaca.
+- Riwayat notifikasi.
+- Tandai telah dibaca.
+- Link langsung menuju informasi terkait.
+
+# L. STRUKTUR ORGANISASI DAN 44 PC
+
+Buat master data organisasi yang dapat dikelola Super Admin.
+
+Siapkan struktur:
+- PW IPNU Jawa Timur.
+- 44 PC IPNU Kabupaten/Kota.
+
+Jangan mengunci daftar PC secara permanen dalam kode aplikasi.
+
+Sediakan fitur tambah, edit, nonaktifkan, dan pengelolaan PC.
+
+Setiap PC memiliki:
+- Nama PC.
+- Kode PC.
+- Wilayah.
+- Alamat sekretariat.
+- Email resmi.
+- Kontak.
+- Ketua.
+- Sekretaris.
+- Bendahara.
+- Masa khidmat.
+- Logo.
+- Status organisasi.
+- Akun admin PC.
+- Riwayat kepengurusan.
+
+Master data kabupaten/kota Jawa Timur harus mendukung seluruh 38 wilayah administrasi kabupaten/kota. Jumlah PC organisasi tetap 44, karena jumlah entitas PC dapat berbeda dari jumlah kabupaten/kota.
+
+# M. DESAIN UI/UX
+
+Buat desain dengan karakter:
+
+**Modern Islamic Organization — Premium, Elegant, Clean, Professional.**
+
+Warna utama:
+- Deep Emerald Green.
+- Forest Green.
+- White.
+- Soft Gold sebagai aksen kecil.
+
+Referensi visual:
+- Dashboard SaaS modern.
+- Enterprise management system.
+- Notion.
+- Linear.
+- Dashboard administrasi profesional.
+
+Desain harus:
+- Elegan.
+- Bersih.
+- Modern.
+- Nyaman dilihat.
+- Tidak terlalu ramai.
+- Tidak terlihat seperti template AI generik.
+- Memiliki whitespace yang cukup.
+- Konsisten.
+- Responsif.
+
+Layout desktop:
+- Sidebar navigasi di sebelah kiri.
+- Header dengan logo, pencarian, notifikasi, dan profil.
+- Dashboard utama.
+- Breadcrumb.
+- Konten menggunakan card dan tabel modern.
+
+Layout mobile:
+- Mobile-first.
+- Navigasi mudah.
+- Sidebar berubah menjadi menu drawer.
+- Tabel dapat digulir atau diubah menjadi card.
+- Formulir mudah digunakan.
+- Tombol memiliki ukuran nyaman disentuh.
+
+Gunakan tipografi profesional seperti Inter atau Plus Jakarta Sans.
+
+Gunakan ikon yang konsisten.
+
+Tambahkan animasi mikro yang halus, loading skeleton, empty state, toast notification, dialog konfirmasi, dan indikator sinkronisasi.
+
+Buat halaman login yang elegan dengan identitas IPNU Jawa Timur.
+
+Jangan membuat desain terlalu gelap. Utamakan background putih atau soft neutral dengan aksen hijau.
+
+# N. ARSITEKTUR DATABASE FIRESTORE
+
+Buat struktur koleksi yang terorganisasi dan scalable.
+
+Contoh struktur:
+
+users
+organizations
+members
+alumni
+programs
+letters
+letterSequences
+dispositions
+letterLogs
+talentProfiles
+partners
+opportunities
+talentRecommendations
+news
+galleries
+notifications
+auditLogs
+masterData
+systemSettings
+
+Setiap dokumen penting memiliki:
+- id.
+- createdAt.
+- createdBy.
+- updatedAt.
+- updatedBy.
+- organizationId.
+- organizationLevel.
+- status.
+
+Gunakan subcollection jika diperlukan untuk riwayat, komentar, dan aktivitas.
+
+Gunakan serverTimestamp untuk pencatatan waktu yang terpercaya.
+
+Gunakan pagination untuk tabel dengan data besar.
+
+Hindari membaca seluruh koleksi setiap kali halaman dibuka.
+
+Optimalkan query dan indexing Firestore.
+
+Pastikan desain database mendukung pertumbuhan data jangka panjang.
+
+# O. KEAMANAN DAN PERLINDUNGAN DATA
+
+Ini adalah persyaratan wajib.
+
+1. Gunakan Firebase Authentication.
+2. Gunakan Google Sign-In.
+3. Gunakan email whitelist dan persetujuan admin.
+4. Gunakan Firebase Security Rules secara ketat.
+5. Gunakan Firebase Storage Rules.
+6. Validasi data di frontend dan backend.
+7. Batasi akses berdasarkan role.
+8. Batasi akses berdasarkan organizationId.
+9. Lindungi data NIK dan informasi sensitif.
+10. Jangan menampilkan data pribadi kepada pengguna yang tidak berwenang.
+11. Catat aktivitas penting ke auditLogs.
+12. Catat perubahan data.
+13. Buat sistem backup.
+14. Sediakan mekanisme pemulihan data.
+15. Gunakan Cloud Functions untuk operasi sensitif.
+16. Cegah manipulasi role oleh pengguna biasa.
+17. Gunakan Firebase App Check jika memungkinkan.
+18. Jangan menyimpan password Google di database aplikasi.
+
+Role dan organizationId harus diverifikasi melalui backend atau custom claims yang dikelola secara aman.
+
+Jangan mempercayai role yang dikirim dari browser.
+
+Buat mekanisme penghapusan secara terbatas dengan konfirmasi dan pencatatan audit. Untuk data organisasi penting, utamakan soft delete dan pemulihan.
+
+# P. FITUR TAMBAHAN YANG DIREKOMENDASIKAN
+
+Tambahkan beberapa fitur berikut:
+
+1. Profil organisasi PW dan PC.
+2. Struktur kepengurusan.
+3. Riwayat periode kepengurusan.
+4. Pusat unduhan dokumen organisasi.
+5. Kalender organisasi.
+6. Agenda kegiatan.
+7. Laporan perkembangan PC.
+8. Evaluasi kinerja organisasi.
+9. Permintaan bantuan administrasi.
+10. Pusat pengumuman.
+11. Pengaturan sistem.
+12. Manajemen akun dan otorisasi.
+
+Sediakan fitur laporan yang dapat diunduh dalam PDF dan Excel.
+
+# Q. KETENTUAN PENGEMBANGAN
+
+Saya ingin aplikasi dibangun secara nyata dan bertahap.
+
+JANGAN:
+- Membuat dashboard hanya berisi data dummy.
+- Membuat tombol yang tidak berfungsi.
+- Membuat fitur yang hanya terlihat tetapi tidak memiliki backend.
+- Menggunakan localStorage sebagai pengganti database utama.
+- Menyimpan data utama hanya di browser.
+- Membuat keamanan hanya berdasarkan tampilan frontend.
+- Menghapus fitur yang sudah ada jika pengembangan dilakukan pada proyek yang sudah berjalan.
+- Mengganti konfigurasi Firebase tanpa alasan dan persetujuan.
+- Menghapus data pengguna atau dokumen yang telah tersimpan.
+
+WAJIB:
+- Semua CRUD berfungsi.
+- Semua data tersimpan di Firebase.
+- Sinkronisasi realtime berjalan.
+- Hak akses benar-benar diterapkan.
+- Formulir memiliki validasi.
+- Upload file berfungsi.
+- Pencarian dan filter berfungsi.
+- Ekspor laporan berfungsi.
+- Semua halaman memiliki loading, error, dan empty state.
+- Tampilan responsif.
+- Tidak ada error TypeScript.
+- Tidak ada error console yang kritis.
+- Ada petunjuk konfigurasi Firebase.
+- Ada dokumentasi instalasi dan deployment.
+
+Jika proyek sudah memiliki file, struktur kode, database, konfigurasi, atau fitur yang berjalan, lakukan audit terlebih dahulu. Pertahankan seluruh fitur dan data yang sudah ada. Jangan menghapus atau mereset akun pengguna, data anggota, data pengurus, maupun dokumen organisasi.
+
+# R. TAHAPAN IMPLEMENTASI
+
+Kerjakan pengembangan dengan urutan berikut:
+
+TAHAP 1 — FOUNDATION
+- Setup project.
+- Desain UI/UX.
+- Firebase configuration.
+- Authentication.
+- Role management.
+- Organization management.
+- Security Rules.
+
+TAHAP 2 — ORGANIZATION DATABASE
+- Database anggota.
+- Database alumni.
+- Profil PW dan PC.
+- Import/export data.
+
+TAHAP 3 — PROGRAM MANAGEMENT
+- Program PW.
+- Program PC.
+- Kalender kegiatan.
+- Monitoring dan laporan.
+
+TAHAP 4 — SMART LETTER
+- Surat masuk.
+- Surat keluar.
+- Nomor surat otomatis.
+- Kode indeks.
+- Upload PDF/JPEG.
+- AI OCR dengan Gemini.
+- Disposisi.
+- Arsip.
+- Tracking dan notifikasi.
+
+TAHAP 5 — TALENT & CAREER CONNECT
+- Database potensi kader.
+- Database mitra.
+- Pencocokan kompetensi.
+- Distribusi kader.
+- Monitoring penempatan.
+
+TAHAP 6 — MEDIA CENTER
+- Berita.
+- Dokumentasi.
+- Galeri.
+- Pengumuman.
+- Moderasi publikasi.
+
+TAHAP 7 — ANALYTICS
+- Dashboard PW.
+- Dashboard PC.
+- Statistik.
+- Peta Jawa Timur.
+- Laporan organisasi.
+
+TAHAP 8 — FINALIZATION
+- Pengujian seluruh fitur.
+- Pengujian keamanan.
+- Pengujian sinkronisasi realtime.
+- Pengujian hak akses.
+- Optimasi performa.
+- Dokumentasi.
+- Deployment.
+
+# S. INSTRUKSI AKHIR
+
+Mulailah dengan menganalisis keseluruhan kebutuhan dan merancang arsitektur sistem.
+
+Jangan langsung membuat semua fitur dalam satu halaman.
+
+Bangun aplikasi dengan struktur modular, komponen reusable, dan kode yang mudah dikembangkan.
+
+Prioritaskan keamanan, konsistensi database, dan integrasi PW-PC.
+
+Pastikan setiap fitur saling terhubung dalam satu ekosistem.
+
+Buat tampilan awal yang benar-benar premium dan profesional, terutama dashboard PW IPNU Jawa Timur.
+
+Jika ada kebutuhan konfigurasi Firebase yang memerlukan tindakan manual, jelaskan langkahnya secara terstruktur.
+
+Jika ada fitur yang memerlukan API berbayar atau layanan tambahan, jelaskan kebutuhan dan alternatifnya. Jangan mengklaim fitur sudah berjalan jika belum benar-benar terintegrasi.
+
+**MULAI DENGAN TAHAP 1, KEMUDIAN LANJUTKAN IMPLEMENTASI SECARA BERTAHAP SAMPAI SELURUH MODUL SELESAI.**

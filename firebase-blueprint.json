@@ -1,0 +1,471 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Pengguna sistem ANSOR CONNECT PC GP ANSOR Kota Pasuruan dengan otorisasi berbasis akun Google",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "maxLength": 200, "description": "Email resmi pengurus" },
+        "displayName": { "type": "string", "maxLength": 160, "description": "Nama lengkap pengurus" },
+        "photoURL": { "type": "string", "maxLength": 350000, "description": "URL atau data URL foto profil" },
+        "role": {
+          "type": "string",
+          "enum": ["SUPER_ADMIN", "ADMIN_PC", "PENGURUS_PC", "ADMIN_PAC", "PENGURUS_PAC", "ADMIN_PR", "PENGURUS_PR", "ALUMNI", "VIEWER", "GUEST"],
+          "description": "Tingkat hak akses pengguna"
+        },
+        "organizationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "ID unit (pc-kota-pasuruan, pac-*, pr-*)" },
+        "organizationName": { "type": "string", "maxLength": 200, "description": "Nama unit kepengurusan" },
+        "organizationLevel": { "type": "string", "enum": ["PC", "PAC", "PR"], "description": "Tingkat kepengurusan" },
+        "status": { "type": "string", "enum": ["active", "approved", "pending_approval", "rejected", "suspended"], "description": "Status akun" },
+        "phone": { "type": "string", "maxLength": 40, "description": "Nomor WhatsApp aktif" },
+        "requestedOrgId": { "type": "string", "maxLength": 128 },
+        "requestedOrgName": { "type": "string", "maxLength": 200 },
+        "requestedRole": { "type": "string", "maxLength": 40 },
+        "requestedNote": { "type": "string", "maxLength": 1000 },
+        "approvedBy": { "type": "string", "maxLength": 200 },
+        "approvedAt": { "type": "string", "maxLength": 64 },
+        "rejectionReason": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["uid", "email", "role", "organizationId", "status"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "PC GP ANSOR Kota Pasuruan, 4 PAC Kecamatan, dan 34 PR Kelurahan se-Kota Pasuruan",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 200 },
+        "code": { "type": "string", "maxLength": 40 },
+        "type": { "type": "string", "enum": ["PC", "PAC", "PR"] },
+        "parentOrgId": { "type": "string", "maxLength": 128 },
+        "region": { "type": "string", "maxLength": 120 },
+        "cityKabupaten": { "type": "string", "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 500 },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "chairman": { "type": "string", "maxLength": 160 },
+        "secretary": { "type": "string", "maxLength": 160 },
+        "treasurer": { "type": "string", "maxLength": 160 },
+        "period": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "logoUrl": { "type": "string", "maxLength": 350000 },
+        "memberCount": { "type": "number" },
+        "alumniCount": { "type": "number" },
+        "programCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "name", "code", "type", "status"]
+    },
+    "Korwil": {
+      "title": "Korwil",
+      "description": "Wilayah Kecamatan di Kota Pasuruan (Bugul Kidul, Gadingrejo, Panggungrejo, Purworejo)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "color": { "type": "string", "maxLength": 32 },
+        "coordinatorName": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Data kader aktif GP ANSOR & Banser Kota Pasuruan",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberNo": { "type": "string", "maxLength": 80 },
+        "nikMasked": { "type": "string", "maxLength": 40 },
+        "fullName": { "type": "string", "maxLength": 160 },
+        "birthPlace": { "type": "string", "maxLength": 120 },
+        "birthDate": { "type": "string", "maxLength": 40 },
+        "gender": { "type": "string", "enum": ["Laki-laki", "Perempuan"] },
+        "address": { "type": "string", "maxLength": 500 },
+        "cityKabupaten": { "type": "string", "maxLength": 120 },
+        "district": { "type": "string", "maxLength": 160 },
+        "whatsapp": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 200 },
+        "education": { "type": "string", "maxLength": 120 },
+        "schoolCampus": { "type": "string", "maxLength": 200 },
+        "roleTitle": { "type": "string", "maxLength": 160 },
+        "department": { "type": "string", "maxLength": 160 },
+        "cadreLevel": { "type": "string", "enum": ["PKD", "PKL", "PKN", "DIKLATSAR", "SUSBALAN", "SUSPELAT", "Belum Kaderisasi"] },
+        "cadreHistory": { "type": "string", "maxLength": 500 },
+        "memberCategory": { "type": "string", "enum": ["Ansor", "Banser", "Ansor & Banser"] },
+        "banserNba": { "type": "string", "maxLength": 80 },
+        "banserSatuan": { "type": "string", "maxLength": 120 },
+        "banserRank": { "type": "string", "maxLength": 160 },
+        "banserUnitLevel": { "type": "string", "enum": ["Satkorcab (PC)", "Satkoryon (PAC)", "Satkorkel (Ranting)"] },
+        "banserSpecialTraining": { "type": "string", "maxLength": 160 },
+        "bloodType": { "type": "string", "enum": ["A", "B", "AB", "O", "Tidak Diketahui"] },
+        "uniformSize": { "type": "string", "enum": ["S", "M", "L", "XL", "XXL", "XXXL"] },
+        "banserStatus": { "type": "string", "enum": ["Aktif Siaga", "Cadangan", "Instruktur"] },
+        "period": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["active", "mutated", "alumni", "inactive"] },
+        "photoUrl": { "type": "string", "maxLength": 350000 },
+        "organizationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationName": { "type": "string", "maxLength": 200 },
+        "organizationLevel": { "type": "string", "enum": ["PC", "PAC", "PR"] },
+        "joinedDate": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "fullName", "organizationId", "organizationLevel", "status"]
+    },
+    "Alumni": {
+      "title": "Alumni",
+      "description": "Database purna tugas / alumni kader GP ANSOR Kota Pasuruan",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 160 },
+        "photoUrl": { "type": "string", "maxLength": 350000 },
+        "joinYear": { "type": "string", "maxLength": 16 },
+        "servicePeriod": { "type": "string", "maxLength": 40 },
+        "lastRoleTitle": { "type": "string", "maxLength": 160 },
+        "organizationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationName": { "type": "string", "maxLength": 200 },
+        "cadreHistory": { "type": "string", "maxLength": 500 },
+        "lastEducation": { "type": "string", "maxLength": 120 },
+        "currentJob": { "type": "string", "maxLength": 160 },
+        "institution": { "type": "string", "maxLength": 200 },
+        "jobTitle": { "type": "string", "maxLength": 160 },
+        "expertiseArea": { "type": "string", "maxLength": 200 },
+        "competencies": { "type": "string", "maxLength": 1000 },
+        "whatsapp": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 200 },
+        "domicile": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "willingToContribute": { "type": "boolean" },
+        "memberIdRef": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "fullName", "organizationId"]
+    },
+    "Program": {
+      "title": "Program",
+      "description": "Program kerja PC, PAC Kecamatan, dan PR Kelurahan GP ANSOR Kota Pasuruan",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 240 },
+        "department": { "type": "string", "maxLength": 160 },
+        "organizationLevel": { "type": "string", "enum": ["PC", "PAC", "PR"] },
+        "organizationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationName": { "type": "string", "maxLength": 200 },
+        "executorPcId": { "type": "string", "maxLength": 128 },
+        "personInCharge": { "type": "string", "maxLength": 160 },
+        "purpose": { "type": "string", "maxLength": 1000 },
+        "description": { "type": "string", "maxLength": 5000 },
+        "targetAudience": { "type": "string", "maxLength": 500 },
+        "startDate": { "type": "string", "maxLength": 40 },
+        "endDate": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 300 },
+        "budget": { "type": "number" },
+        "targetParticipants": { "type": "number" },
+        "successIndicators": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["planning", "waiting_approval", "approved", "in_progress", "completed", "postponed", "cancelled"] },
+        "progressPercentage": { "type": "number" },
+        "proposalUrl": { "type": "string", "maxLength": 350000 },
+        "lpjUrl": { "type": "string", "maxLength": 350000 },
+        "documentation": { "type": "string", "maxLength": 350000 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "title", "organizationId", "organizationLevel", "status"]
+    },
+    "Letter": {
+      "title": "Letter",
+      "description": "Sistem persuratan digital terintegrasi PC, PAC, dan PR GP ANSOR Kota Pasuruan",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "indexCode": { "type": "string", "maxLength": 16 },
+        "letterNumber": { "type": "string", "maxLength": 120 },
+        "letterType": { "type": "string", "enum": ["masuk", "keluar"] },
+        "organizationLevel": { "type": "string", "enum": ["PC", "PAC", "PR"] },
+        "originOrgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "originOrgName": { "type": "string", "maxLength": 200 },
+        "destinationOrgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "destinationOrgName": { "type": "string", "maxLength": 200 },
+        "subject": { "type": "string", "maxLength": 300 },
+        "activityName": { "type": "string", "maxLength": 240 },
+        "issueDate": { "type": "string", "maxLength": 40 },
+        "activityDate": { "type": "string", "maxLength": 40 },
+        "activityTime": { "type": "string", "maxLength": 80 },
+        "activityLocation": { "type": "string", "maxLength": 300 },
+        "personInCharge": { "type": "string", "maxLength": 160 },
+        "signerName": { "type": "string", "maxLength": 160 },
+        "signerTitle": { "type": "string", "maxLength": 160 },
+        "attachments": { "type": "string", "maxLength": 500 },
+        "fileUrl": { "type": "string", "maxLength": 350000 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["draft", "sent", "received", "verified", "dispositioned", "processed", "archived"] },
+        "confidenceScore": { "type": "number" },
+        "extractedByAi": { "type": "boolean" },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "letterNumber", "letterType", "originOrgId", "destinationOrgId", "subject", "status"]
+    },
+    "Disposition": {
+      "title": "Disposition",
+      "description": "Disposisi surat masuk pimpinan GP ANSOR Kota Pasuruan",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "letterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "letterNumber": { "type": "string", "maxLength": 120 },
+        "senderOrgId": { "type": "string", "maxLength": 128 },
+        "targetUserId": { "type": "string", "maxLength": 128 },
+        "targetUserName": { "type": "string", "maxLength": 160 },
+        "instructions": { "type": "string", "maxLength": 2000 },
+        "priority": { "type": "string", "enum": ["normal", "penting", "segera", "rahasia"] },
+        "deadline": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["baru", "dibaca", "didisposisikan", "diproses", "selesai"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "letterId", "instructions", "priority", "status"]
+    },
+    "TalentProfile": {
+      "title": "TalentProfile",
+      "description": "Pemetaan potensi, keahlian, dan karier kader GP ANSOR Kota Pasuruan",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "maxLength": 160 },
+        "organizationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationName": { "type": "string", "maxLength": 200 },
+        "education": { "type": "string", "maxLength": 160 },
+        "skills": { "type": "string", "maxLength": 1000 },
+        "competencies": { "type": "string", "maxLength": 1500 },
+        "certifications": { "type": "string", "maxLength": 1000 },
+        "workExperience": { "type": "string", "maxLength": 2000 },
+        "portfolio": { "type": "string", "maxLength": 1000 },
+        "careerInterests": { "type": "string", "maxLength": 500 },
+        "potentialField": { "type": "string", "maxLength": 200 },
+        "domicile": { "type": "string", "maxLength": 200 },
+        "contact": { "type": "string", "maxLength": 120 },
+        "cvUrl": { "type": "string", "maxLength": 350000 },
+        "availabilityStatus": { "type": "string", "enum": ["available", "placed", "studying", "employed"] },
+        "consentForMatching": { "type": "boolean" },
+        "distributionStatus": { "type": "string", "enum": ["terdata", "siap_direkomendasikan", "dalam_seleksi", "direkomendasikan", "diterima", "ditempatkan", "tidak_lolos", "selesai"] },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "fullName", "organizationId", "distributionStatus"]
+    },
+    "Partner": {
+      "title": "Partner",
+      "description": "Mitra strategis Pemkot Pasuruan, BUMN, BUMD, pesantren, dan swasta",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "enum": ["Pemerintah / Birokrasi", "BUMN / BUMD", "Swasta / Korporasi", "Pesantren / Kampus", "Lembaga / NGO", "UMKM"] },
+        "contactPerson": { "type": "string", "maxLength": 160 },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 500 },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "name", "category"]
+    },
+    "Opportunity": {
+      "title": "Opportunity",
+      "description": "Peluang karier, magang, beasiswa, dan pelatihan kader GP ANSOR Kota Pasuruan",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partnerId": { "type": "string", "maxLength": 128 },
+        "partnerName": { "type": "string", "maxLength": 200 },
+        "title": { "type": "string", "maxLength": 200 },
+        "type": { "type": "string", "enum": ["job", "internship", "scholarship", "training"] },
+        "description": { "type": "string", "maxLength": 4000 },
+        "requirements": { "type": "string", "maxLength": 2000 },
+        "fieldCategory": { "type": "string", "maxLength": 160 },
+        "location": { "type": "string", "maxLength": 200 },
+        "deadline": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "title", "type", "status"]
+    },
+    "News": {
+      "title": "News",
+      "description": "Media Center GP ANSOR Kota Pasuruan: Berita kegiatan, kaderisasi, MDS Rijalul Ansor, dan pengumuman",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 240 },
+        "category": { "type": "string", "enum": ["Kegiatan PC", "Kegiatan PAC/PR", "Kaderisasi & Banser", "MDS Rijalul Ansor", "Opini & Khutbah", "Pengumuman", "Dokumentasi"] },
+        "content": { "type": "string", "maxLength": 20000 },
+        "excerpt": { "type": "string", "maxLength": 600 },
+        "featuredImageUrl": { "type": "string", "maxLength": 350000 },
+        "authorName": { "type": "string", "maxLength": 160 },
+        "authorOrgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorOrgName": { "type": "string", "maxLength": 200 },
+        "publishDate": { "type": "string", "maxLength": 40 },
+        "activityOrigin": { "type": "string", "maxLength": 200 },
+        "organizationLevel": { "type": "string", "enum": ["PC", "PAC", "PR"] },
+        "status": { "type": "string", "enum": ["draft", "pending_review", "published"] },
+        "visibility": { "type": "string", "enum": ["internal", "public"] },
+        "likesCount": { "type": "number" },
+        "viewCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "title", "content", "status", "visibility"]
+    },
+    "BranchAccount": {
+      "title": "BranchAccount",
+      "description": "Whitelist akun email Google pengurus PAC Kecamatan dan PR Kelurahan",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationName": { "type": "string", "maxLength": 200 },
+        "email": { "type": "string", "maxLength": 200 },
+        "adminName": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "role": { "type": "string", "enum": ["ADMIN_PC", "PENGURUS_PC", "ADMIN_PAC", "PENGURUS_PAC", "ADMIN_PR", "PENGURUS_PR"] },
+        "status": { "type": "string", "enum": ["approved", "pending_branch_approval", "rejected"] },
+        "requestedBy": { "type": "string", "maxLength": 200 },
+        "approvedBy": { "type": "string", "maxLength": 200 },
+        "approvalNote": { "type": "string", "maxLength": 500 },
+        "rejectionReason": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "organizationId", "email", "role", "status"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Notifikasi sistem internal organisasi",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUserId": { "type": "string", "maxLength": 128 },
+        "recipientOrgId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "message": { "type": "string", "maxLength": 1000 },
+        "type": { "type": "string", "maxLength": 40 },
+        "link": { "type": "string", "maxLength": 120 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "title", "message", "isRead"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Pencatatan aktivitas sistem dan audit keamanan",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "action": { "type": "string", "maxLength": 120 },
+        "entityType": { "type": "string", "maxLength": 80 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "timestamp": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "userId", "action", "entityType"]
+    },
+    "SystemSetting": {
+      "title": "SystemSetting",
+      "description": "Konfigurasi sistem ANSOR CONNECT",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "letterIndexCodes": { "type": "string", "maxLength": 5000 },
+        "emailWhitelist": { "type": "string", "maxLength": 5000 },
+        "allowAutoRegistration": { "type": "boolean" },
+        "demoPurged": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Profil dan hak akses pengguna ANSOR CONNECT"
+    },
+    "/organizations/{orgId}": {
+      "schema": "Organization",
+      "description": "Struktur PC GP ANSOR Kota Pasuruan, 4 PAC Kecamatan, dan 34 PR Kelurahan"
+    },
+    "/korwils/{korwilId}": {
+      "schema": "Korwil",
+      "description": "Data 4 Kecamatan di Kota Pasuruan"
+    },
+    "/members/{memberId}": {
+      "schema": "Member",
+      "description": "Data keanggotaan aktif GP ANSOR & Banser Kota Pasuruan"
+    },
+    "/alumni/{alumniId}": {
+      "schema": "Alumni",
+      "description": "Direktori alumni GP ANSOR Kota Pasuruan"
+    },
+    "/programs/{programId}": {
+      "schema": "Program",
+      "description": "Program kerja PC, PAC Kecamatan, dan PR Kelurahan"
+    },
+    "/letters/{letterId}": {
+      "schema": "Letter",
+      "description": "Sistem persuratan digital terintegrasi PC-PAC-PR"
+    },
+    "/dispositions/{dispositionId}": {
+      "schema": "Disposition",
+      "description": "Disposisi surat masuk pimpinan"
+    },
+    "/talentProfiles/{talentId}": {
+      "schema": "TalentProfile",
+      "description": "Pemetaan potensi dan karier kader GP ANSOR Kota Pasuruan"
+    },
+    "/partners/{partnerId}": {
+      "schema": "Partner",
+      "description": "Database mitra strategis Kota Pasuruan"
+    },
+    "/opportunities/{opportunityId}": {
+      "schema": "Opportunity",
+      "description": "Peluang kerja, magang, dan beasiswa kader"
+    },
+    "/news/{newsId}": {
+      "schema": "News",
+      "description": "Berita dan dokumentasi Media Center GP ANSOR Kota Pasuruan"
+    },
+    "/branchAccounts/{accountId}": {
+      "schema": "BranchAccount",
+      "description": "Whitelist akun email pengurus PAC dan PR Kelurahan"
+    },
+    "/notifications/{notificationId}": {
+      "schema": "Notification",
+      "description": "Notifikasi internal organisasi"
+    },
+    "/auditLogs/{logId}": {
+      "schema": "AuditLog",
+      "description": "Log aktivitas sistem"
+    },
+    "/systemSettings/{settingId}": {
+      "schema": "SystemSetting",
+      "description": "Pengaturan sistem ANSOR CONNECT"
+    }
+  }
+}
