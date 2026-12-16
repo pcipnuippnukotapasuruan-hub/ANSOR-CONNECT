@@ -36,6 +36,7 @@ import {
 } from '../../types/index.ts';
 import {
   computeMemberSummaryStats,
+  countMembersByOrganization,
   filterOrganizationsByScope,
   formatOrgLevelLabel,
   getOrganizationHierarchyStats,
@@ -49,7 +50,6 @@ interface DashboardProps {
   letters: Letter[];
   talents: TalentProfile[];
   news?: News[];
-  demoPurged?: boolean;
   onNavigate: (module: string) => void;
 }
 
@@ -60,7 +60,6 @@ export const OverviewDashboard: React.FC<DashboardProps> = ({
   letters,
   talents,
   news = [],
-  demoPurged = false,
   onNavigate,
 }) => {
   const {
@@ -123,6 +122,7 @@ export const OverviewDashboard: React.FC<DashboardProps> = ({
     isRecordInOrgScope(t.organizationId, activeOrgId, orgsSource)
   );
   const memberStats = computeMemberSummaryStats(scopedMembers);
+  const liveMemberCountsByOrg = countMembersByOrganization(members);
 
   const hierarchyStats = getOrganizationHierarchyStats(orgsSource);
   const subUnits = filterOrganizationsByScope(orgsSource, {
@@ -495,8 +495,7 @@ export const OverviewDashboard: React.FC<DashboardProps> = ({
             {/* Interactive PAC & PR Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5 max-h-96 overflow-y-auto pr-1">
               {subUnits.map((unit) => {
-                const realCount = members.filter((m) => m.organizationId === unit.id).length;
-                const displayMembers = demoPurged || realCount > 0 ? realCount : unit.memberCount;
+                const realCount = liveMemberCountsByOrg[unit.id] || 0;
                 const isSelected = selectedUnitDetail === unit.id || activeOrgId === unit.id;
 
                 return (
@@ -537,7 +536,7 @@ export const OverviewDashboard: React.FC<DashboardProps> = ({
                             : 'bg-emerald-950/70 text-amber-300 border border-emerald-700/50'
                         }`}
                       >
-                        {displayMembers} Kader {realCount > 0 ? 'Riil' : ''}
+                        {realCount > 0 ? `${realCount} Kader Riil` : '0 Kader'}
                       </span>
                     </div>
                   </button>

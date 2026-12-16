@@ -21,15 +21,14 @@ import { LETTER_INDEX_STANDARDS, ROOT_ORG_ID } from '../../data/organizationsDat
 import { seedInitialFirestoreData, purgeAllDemoData, saveBranchAccount } from '../../lib/dataService.ts';
 import { BranchBackupRestoreCard } from '../common/BranchBackupRestoreCard.tsx';
 import { exportFullWebsiteData } from '../../lib/backupService.ts';
-import { formatOrgLevelLabel, getOrganizationHierarchyStats } from '../../lib/orgUtils.ts';
+import { countMembersByOrganization, formatOrgLevelLabel, getOrganizationHierarchyStats } from '../../lib/orgUtils.ts';
 import { UserRole, BranchAccount, Organization, KorwilInfo, Member, OrgType } from '../../types/index.ts';
 
 interface SettingsModuleProps {
   members?: Member[];
-  demoPurged?: boolean;
 }
 
-export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [], demoPurged = false }) => {
+export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) => {
   const {
     currentUser,
     userProfile,
@@ -107,6 +106,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [], de
 
   const adminEmail = currentUser?.email || 'pcipnuippnukotapasuruan@gmail.com';
   const hierarchyStats = getOrganizationHierarchyStats(allOrganizations);
+  const liveMemberCountsByOrg = countMembersByOrganization(members);
   const pacList = allOrganizations.filter((o) => o.type === 'PAC');
 
   const handleExecutePurge = async () => {
@@ -542,9 +542,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [], de
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredOrgs.map((org) => {
-                    const realKaderCount = members.filter((m) => m.organizationId === org.id).length;
-                    const displayCount =
-                      demoPurged || realKaderCount > 0 ? realKaderCount : org.memberCount || 0;
+                    const displayCount = liveMemberCountsByOrg[org.id] || 0;
                     return (
                       <tr key={org.id} className="hover:bg-slate-50/70">
                         <td className="py-3 px-4">

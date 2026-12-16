@@ -95,25 +95,20 @@ async function commitBatchedSets<T extends { id: string }>(
   }
 }
 
-// Auto-seed or migrate legacy IPNU data to Ansor Kota Pasuruan if needed
+// Auto-initialize structural PC/PAC/PR data (never auto-seeds transactional demo data)
 export async function seedInitialFirestoreData(): Promise<{ success: boolean; message: string }> {
   if (!auth.currentUser) {
     return { success: false, message: 'Pengguna belum terautentikasi.' };
   }
 
   try {
-    const demoSettingSnap = await getDoc(doc(db, 'systemSettings', 'demoConfig'));
-    if (demoSettingSnap.exists() && demoSettingSnap.data()?.demoPurged === true) {
-      return { success: true, message: 'Data demo telah dikosongkan oleh Super Admin.' };
-    }
-
     const orgSnap = await getDocs(collection(db, 'organizations'));
     const hasLegacyIpnu = orgSnap.docs.some((d) => d.id === 'pw-jatim' || d.id === 'pc-surabaya');
     const hasAnsorRoot = orgSnap.docs.some((d) => d.id === ROOT_ORG_ID);
 
     if (orgSnap.empty || (hasLegacyIpnu && !hasAnsorRoot)) {
       if (hasLegacyIpnu && !hasAnsorRoot) {
-        // Clear legacy IPNU collections safely before writing Ansor Kota Pasuruan
+        // Clear legacy IPNU collections safely before writing Ansor Kota Pasuruan structure
         const colsToReplace = [
           'organizations',
           'korwils',
@@ -127,6 +122,7 @@ export async function seedInitialFirestoreData(): Promise<{ success: boolean; me
           'partners',
           'opportunities',
           'news',
+          'notifications',
         ];
         for (const colName of colsToReplace) {
           const snap = await getDocs(collection(db, colName));
@@ -145,28 +141,24 @@ export async function seedInitialFirestoreData(): Promise<{ success: boolean; me
         updatedAt: serverTimestamp(),
       });
       await commitBatchedSets('branchAccounts', generateDefaultBranchAccounts(), 400);
-      await commitBatchedSets('members', SEED_MEMBERS);
-      await commitBatchedSets('alumni', SEED_ALUMNI);
-      await commitBatchedSets('programs', SEED_PROGRAMS);
-      await commitBatchedSets('letters', SEED_LETTERS);
-      await commitBatchedSets('talentProfiles', SEED_TALENTS);
-      await commitBatchedSets('partners', SEED_PARTNERS);
-      await commitBatchedSets('opportunities', SEED_OPPORTUNITIES);
-      await commitBatchedSets('news', SEED_NEWS);
 
-      const seedNow = new Date().toISOString();
-      await setDoc(doc(db, 'systemSettings', 'demoConfig'), {
-        id: 'demoConfig',
-        demoPurged: false,
-        brand: 'ANSOR CONNECT',
-        migratedToAnsorPasuruan: true,
-        seededAt: serverTimestamp(),
-        updatedAt: seedNow,
-      });
+      const syncNow = new Date().toISOString();
+      await setDoc(
+        doc(db, 'systemSettings', 'demoConfig'),
+        {
+          id: 'demoConfig',
+          demoPurged: true,
+          brand: 'ANSOR CONNECT',
+          migratedToAnsorPasuruan: true,
+          seededAt: serverTimestamp(),
+          updatedAt: syncNow,
+        },
+        { merge: true }
+      );
 
       return {
         success: true,
-        message: 'Berhasil menginisialisasi PC GP ANSOR Kota Pasuruan, 4 PAC Kecamatan, dan 34 PR Kelurahan ke Cloud Firestore.',
+        message: 'Struktur resmi PC GP ANSOR Kota Pasuruan, 4 PAC Kecamatan, dan 34 PR Kelurahan berhasil disinkronkan ke Cloud Firestore (tanpa data demo).',
       };
     }
 
@@ -179,12 +171,12 @@ export async function seedInitialFirestoreData(): Promise<{ success: boolean; me
       });
     }
 
-    return { success: true, message: 'Database Firestore sudah terisi.' };
+    return { success: true, message: 'Struktur organisasi Firestore sudah tersinkronisasi.' };
   } catch (error: any) {
     console.warn('Inisialisasi database Firestore dilewati atau gagal:', error?.message || error);
     return {
       success: false,
-      message: error?.message || 'Gagal inisialisasi database (pastikan akun memiliki izin Admin PC).',
+      message: error?.message || 'Gagal sinkronisasi database (pastikan akun memiliki izin Admin PC).',
     };
   }
 }
@@ -623,6 +615,7 @@ export async function purgeAllDemoData(
     'partners',
     'opportunities',
     'news',
+    'notifications',
   ];
 
   let totalDeleted = 0;

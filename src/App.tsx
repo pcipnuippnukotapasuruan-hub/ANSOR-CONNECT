@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { FeedbackProvider } from './context/FeedbackContext.tsx';
-import { collection, doc, onSnapshot, query, limit } from 'firebase/firestore';
+import { collection, onSnapshot, query, limit } from 'firebase/firestore';
 import { db } from './lib/firebase.ts';
 import {
   Member,
@@ -111,7 +111,6 @@ const AppContent: React.FC = () => {
   const [partners, setPartners] = useState<Partner[]>([]);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [newsList, setNewsList] = useState<News[]>([]);
-  const [demoPurged, setDemoPurged] = useState<boolean>(false);
   const [readNotifIds, setReadNotifIds] = useState<string[]>([]);
 
   useEffect(() => {
@@ -148,7 +147,6 @@ const AppContent: React.FC = () => {
       setPartners([]);
       setOpportunities([]);
       setNewsList([]);
-      setDemoPurged(false);
       return;
     }
 
@@ -216,14 +214,6 @@ const AppContent: React.FC = () => {
       (err) => console.warn('Realtime news listener info:', err)
     );
 
-    const unsubDemoConfig = onSnapshot(
-      doc(db, 'systemSettings', 'demoConfig'),
-      (snap) => {
-        setDemoPurged(Boolean(snap.exists() && snap.data()?.demoPurged === true));
-      },
-      (err) => console.warn('Realtime demoConfig listener info:', err)
-    );
-
     return () => {
       unsubMembers();
       unsubAlumni();
@@ -233,7 +223,6 @@ const AppContent: React.FC = () => {
       unsubPartners();
       unsubOpportunities();
       unsubNews();
-      unsubDemoConfig();
     };
   }, [currentUser, isApproved, isActualSuperAdmin]);
 
@@ -349,7 +338,6 @@ const AppContent: React.FC = () => {
             letters={letters}
             talents={talents}
             news={newsList}
-            demoPurged={demoPurged}
             onNavigate={setActiveModule}
           />
         );
@@ -372,7 +360,7 @@ const AppContent: React.FC = () => {
       case 'media':
         return <MediaCenterModule newsList={newsList} />;
       case 'settings':
-        return <SettingsModule members={members} demoPurged={demoPurged} />;
+        return <SettingsModule members={members} />;
       case 'superadmin':
         return isSuperAdmin ? (
           <SuperAdminPage />
@@ -384,7 +372,6 @@ const AppContent: React.FC = () => {
             letters={letters}
             talents={talents}
             news={newsList}
-            demoPurged={demoPurged}
             onNavigate={setActiveModule}
           />
         );
@@ -397,7 +384,6 @@ const AppContent: React.FC = () => {
             letters={letters}
             talents={talents}
             news={newsList}
-            demoPurged={demoPurged}
             onNavigate={setActiveModule}
           />
         );

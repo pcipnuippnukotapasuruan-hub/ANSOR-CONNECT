@@ -349,3 +349,17 @@ export function computeMemberSummaryStats(scopedMembers: Member[]) {
     banserReadyCount,
   };
 }
+
+/**
+ * Computes exact live member counts keyed by organizationId from Firestore members.
+ * Never falls back to static/preset organization counters.
+ */
+export function countMembersByOrganization(members: Member[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const member of members) {
+    if (!member.organizationId) continue;
+    counts[member.organizationId] = (counts[member.organizationId] || 0) + 1;
+  }
+  return counts;
+}
+

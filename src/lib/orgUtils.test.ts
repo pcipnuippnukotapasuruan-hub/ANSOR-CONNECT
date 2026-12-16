@@ -27,6 +27,7 @@ import {
   getEffectiveMemberCategory,
   filterMembersByCriteria,
   computeMemberSummaryStats,
+  countMembersByOrganization,
 } from './orgUtils';
 import { ROOT_ORG_ID as PASURUAN_ROOT } from '../data/organizationsData';
 
@@ -179,4 +180,29 @@ test('Banser classification, filtering, and summary metrics handle Ansor, Banser
     filterCategory: 'Ansor',
   });
   assert.equal(ansorTabFiltered.length, stats.ansorCount);
+});
+
+test('INITIAL_ORGANIZATIONS has zero preset counters and countMembersByOrganization returns strictly live counts', () => {
+  for (const org of INITIAL_ORGANIZATIONS) {
+    assert.equal(org.memberCount, 0, `Expected memberCount 0 on ${org.id}`);
+    assert.equal(org.alumniCount, 0, `Expected alumniCount 0 on ${org.id}`);
+    assert.equal(org.programCount, 0, `Expected programCount 0 on ${org.id}`);
+  }
+
+  const emptyCounts = countMembersByOrganization([]);
+  assert.deepEqual(emptyCounts, {});
+  assert.equal(emptyCounts['pac-panggungrejo'] || 0, 0);
+  assert.equal(emptyCounts['pr-bangilan'] || 0, 0);
+
+  const emptyStats = computeMemberSummaryStats([]);
+  assert.deepEqual(emptyStats, {
+    total: 0,
+    ansorCount: 0,
+    banserCount: 0,
+    banserReadyCount: 0,
+  });
+
+  const liveCounts = countMembersByOrganization(SEED_MEMBERS);
+  const totalLive = Object.values(liveCounts).reduce((sum, n) => sum + n, 0);
+  assert.equal(totalLive, SEED_MEMBERS.length);
 });
