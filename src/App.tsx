@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { FeedbackProvider } from './context/FeedbackContext.tsx';
-import { collection, onSnapshot, query, limit } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, limit } from 'firebase/firestore';
 import { db } from './lib/firebase.ts';
 import {
   Member,
@@ -12,21 +12,11 @@ import {
   Partner,
   Opportunity,
   News,
-  AppNotification,
 } from './types/index.ts';
-import {
-  SEED_MEMBERS,
-  SEED_ALUMNI,
-  SEED_PROGRAMS,
-  SEED_LETTERS,
-  SEED_TALENTS,
-  SEED_PARTNERS,
-  SEED_OPPORTUNITIES,
-  SEED_NEWS,
-} from './data/seedData.ts';
 import { ANSOR_LOGO_PATH } from './data/organizationsData.ts';
 import { seedInitialFirestoreData } from './lib/dataService.ts';
 import { formatRoleLabel } from './lib/orgUtils.ts';
+import { buildLiveNotifications } from './lib/notificationUtils.ts';
 
 import { Navbar } from './components/layout/Navbar.tsx';
 import { Sidebar } from './components/layout/Sidebar.tsx';
@@ -96,6 +86,10 @@ const AppContent: React.FC = () => {
     isActualSuperAdmin,
     isPcAdmin,
     isApproved,
+    activeOrgId,
+    allOrganizations,
+    pendingUserApprovals,
+    pendingBranchApprovals,
     overrideRole,
     setOverrideRole,
     loading: authLoading,
@@ -117,26 +111,24 @@ const AppContent: React.FC = () => {
   const [partners, setPartners] = useState<Partner[]>([]);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [newsList, setNewsList] = useState<News[]>([]);
-  const [notifications, setNotifications] = useState<AppNotification[]>([
-    {
-      id: 'ntf-1',
-      title: 'Surat Masuk Baru dari PAC Gadingrejo',
-      message: 'Permohonan Rekomendasi Pengesahan 8 Pimpinan Ranting se-Kecamatan Gadingrejo.',
-      type: 'letter',
-      link: 'letters',
-      isRead: false,
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: 'ntf-2',
-      title: 'Program PKD & Diklatsar Banser Kota Pasuruan',
-      message: 'Progres persiapan mencapai 70% untuk utusan 4 PAC dan 34 PR Kelurahan.',
-      type: 'program',
-      link: 'programs',
-      isRead: false,
-      createdAt: new Date().toISOString(),
-    },
-  ]);
+  const [demoPurged, setDemoPurged] = useState<boolean>(false);
+  const [readNotifIds, setReadNotifIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!currentUser?.uid || typeof window === 'undefined') {
+      setReadNotifIds([]);
+      return;
+    }
+    try {
+      const saved = window.localStorage.getItem(`ansor_read_notifs_${currentUser.uid}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) setReadNotifIds(parsed);
+      }
+    } catch {
+      setReadNotifIds([]);
+    }
+  }, [currentUser?.uid]);
 
   useEffect(() => {
     if (currentUser && (isActualSuperAdmin || isPcAdmin)) {
@@ -156,6 +148,7 @@ const AppContent: React.FC = () => {
       setPartners([]);
       setOpportunities([]);
       setNewsList([]);
+      setDemoPurged(false);
       return;
     }
 
@@ -223,6 +216,14 @@ const AppContent: React.FC = () => {
       (err) => console.warn('Realtime news listener info:', err)
     );
 
+    const unsubDemoConfig = onSnapshot(
+      doc(db, 'systemSettings', 'demoConfig'),
+      (snap) => {
+        setDemoPurged(Boolean(snap.exists() && snap.data()?.demoPurged === true));
+      },
+      (err) => console.warn('Realtime demoConfig listener info:', err)
+    );
+
     return () => {
       unsubMembers();
       unsubAlumni();
@@ -232,11 +233,61 @@ const AppContent: React.FC = () => {
       unsubPartners();
       unsubOpportunities();
       unsubNews();
+      unsubDemoConfig();
     };
   }, [currentUser, isApproved, isActualSuperAdmin]);
 
+  const notifications = useMemo(
+    () =>
+      buildLiveNotifications({
+        letters,
+        programs,
+        newsList,
+        pendingUserApprovals,
+        pendingBranchApprovals,
+        isSuperAdmin,
+        isPcAdmin,
+        activeOrgId,
+        organizations: allOrganizations,
+        readIds: new Set(readNotifIds),
+      }),
+    [
+      letters,
+      programs,
+      newsList,
+      pendingUserApprovals,
+      pendingBranchApprovals,
+      isSuperAdmin,
+      isPcAdmin,
+      activeOrgId,
+      allOrganizations,
+      readNotifIds,
+    ]
+  );
+
+  const persistReadIds = (nextIds: string[]) => {
+    setReadNotifIds(nextIds);
+    if (currentUser?.uid && typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(
+          `ansor_read_notifs_${currentUser.uid}`,
+          JSON.stringify(nextIds.slice(-100))
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+  };
+
   const handleMarkAsRead = (id: string) => {
-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+    if (!readNotifIds.includes(id)) {
+      persistReadIds([...readNotifIds, id]);
+    }
+  };
+
+  const handleMarkAllAsRead = () => {
+    const allIds = Array.from(new Set([...readNotifIds, ...notifications.map((n) => n.id)]));
+    persistReadIds(allIds);
   };
 
   const handleEnterPortalFromKta = () => {
@@ -292,12 +343,13 @@ const AppContent: React.FC = () => {
       case 'dashboard':
         return (
           <OverviewDashboard
-            members={members.length > 0 ? members : SEED_MEMBERS}
-            alumni={alumni.length > 0 ? alumni : SEED_ALUMNI}
-            programs={programs.length > 0 ? programs : SEED_PROGRAMS}
-            letters={letters.length > 0 ? letters : SEED_LETTERS}
-            talents={talents.length > 0 ? talents : SEED_TALENTS}
-            news={newsList.length > 0 ? newsList : SEED_NEWS}
+            members={members}
+            alumni={alumni}
+            programs={programs}
+            letters={letters}
+            talents={talents}
+            news={newsList}
+            demoPurged={demoPurged}
             onNavigate={setActiveModule}
           />
         );
@@ -320,30 +372,32 @@ const AppContent: React.FC = () => {
       case 'media':
         return <MediaCenterModule newsList={newsList} />;
       case 'settings':
-        return <SettingsModule />;
+        return <SettingsModule members={members} demoPurged={demoPurged} />;
       case 'superadmin':
         return isSuperAdmin ? (
           <SuperAdminPage />
         ) : (
           <OverviewDashboard
-            members={members.length > 0 ? members : SEED_MEMBERS}
-            alumni={alumni.length > 0 ? alumni : SEED_ALUMNI}
-            programs={programs.length > 0 ? programs : SEED_PROGRAMS}
-            letters={letters.length > 0 ? letters : SEED_LETTERS}
-            talents={talents.length > 0 ? talents : SEED_TALENTS}
-            news={newsList.length > 0 ? newsList : SEED_NEWS}
+            members={members}
+            alumni={alumni}
+            programs={programs}
+            letters={letters}
+            talents={talents}
+            news={newsList}
+            demoPurged={demoPurged}
             onNavigate={setActiveModule}
           />
         );
       default:
         return (
           <OverviewDashboard
-            members={members.length > 0 ? members : SEED_MEMBERS}
-            alumni={alumni.length > 0 ? alumni : SEED_ALUMNI}
-            programs={programs.length > 0 ? programs : SEED_PROGRAMS}
-            letters={letters.length > 0 ? letters : SEED_LETTERS}
-            talents={talents.length > 0 ? talents : SEED_TALENTS}
-            news={newsList.length > 0 ? newsList : SEED_NEWS}
+            members={members}
+            alumni={alumni}
+            programs={programs}
+            letters={letters}
+            talents={talents}
+            news={newsList}
+            demoPurged={demoPurged}
             onNavigate={setActiveModule}
           />
         );
@@ -411,6 +465,7 @@ const AppContent: React.FC = () => {
         onClose={() => setIsNotifOpen(false)}
         notifications={notifications}
         onMarkAsRead={handleMarkAsRead}
+        onMarkAllAsRead={handleMarkAllAsRead}
         onNavigate={setActiveModule}
       />
     </div>

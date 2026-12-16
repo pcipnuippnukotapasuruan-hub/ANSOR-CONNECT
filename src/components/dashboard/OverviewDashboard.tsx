@@ -49,6 +49,7 @@ interface DashboardProps {
   letters: Letter[];
   talents: TalentProfile[];
   news?: News[];
+  demoPurged?: boolean;
   onNavigate: (module: string) => void;
 }
 
@@ -59,6 +60,7 @@ export const OverviewDashboard: React.FC<DashboardProps> = ({
   letters,
   talents,
   news = [],
+  demoPurged = false,
   onNavigate,
 }) => {
   const {
@@ -494,7 +496,7 @@ export const OverviewDashboard: React.FC<DashboardProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5 max-h-96 overflow-y-auto pr-1">
               {subUnits.map((unit) => {
                 const realCount = members.filter((m) => m.organizationId === unit.id).length;
-                const displayMembers = realCount > 0 ? realCount : unit.memberCount;
+                const displayMembers = demoPurged || realCount > 0 ? realCount : unit.memberCount;
                 const isSelected = selectedUnitDetail === unit.id || activeOrgId === unit.id;
 
                 return (

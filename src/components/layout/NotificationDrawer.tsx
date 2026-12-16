@@ -7,6 +7,7 @@ interface NotificationDrawerProps {
   onClose: () => void;
   notifications: AppNotification[];
   onMarkAsRead: (id: string) => void;
+  onMarkAllAsRead?: () => void;
   onNavigate: (module: string) => void;
 }
 
@@ -15,9 +16,12 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   onClose,
   notifications,
   onMarkAsRead,
+  onMarkAllAsRead,
   onNavigate,
 }) => {
   if (!isOpen) return null;
+
+  const hasUnread = notifications.some((n) => !n.isRead);
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true" aria-label="Notifikasi Organisasi">
@@ -27,19 +31,30 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
       />
 
       <div className="fixed inset-y-0 right-0 max-w-sm w-full bg-white shadow-2xl flex flex-col">
-        <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-          <div className="flex items-center gap-2">
-            <Bell className="w-5 h-5 text-emerald-800" />
-            <h3 className="font-bold text-slate-900 text-sm">Pusat Notifikasi ANSOR CONNECT</h3>
+        <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50 gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Bell className="w-5 h-5 text-emerald-800 shrink-0" />
+            <h3 className="font-bold text-slate-900 text-sm truncate">Notifikasi ANSOR CONNECT</h3>
           </div>
-          <button
-            type="button"
-            aria-label="Tutup Notifikasi"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {hasUnread && onMarkAllAsRead && (
+              <button
+                type="button"
+                onClick={onMarkAllAsRead}
+                className="px-2 py-1 rounded-lg text-[10px] font-bold text-emerald-800 hover:bg-emerald-100 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                Baca Semua
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Tutup Notifikasi"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
@@ -55,7 +70,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
               >
                 <div className="flex items-center justify-between text-[10px] text-slate-400">
                   <span className="font-bold text-emerald-800 uppercase tracking-wider">{notif.type}</span>
-                  <span>{notif.createdAt?.slice(0, 10)}</span>
+                  <span className="tabular-nums">{notif.createdAt?.slice(0, 10)}</span>
                 </div>
                 <h4 className="font-bold text-slate-900">{notif.title}</h4>
                 <p className="text-slate-600 text-[11px]">{notif.message}</p>
@@ -89,9 +104,9 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           ) : (
             <div className="py-12 text-center text-slate-400 space-y-2">
               <Bell className="w-8 h-8 mx-auto text-slate-300" />
-              <p className="font-semibold text-xs text-slate-600">Semua notifikasi sudah dibaca</p>
-              <p className="text-[10px] text-slate-400">
-                Pemberitahuan surat baru dan persetujuan akan tampil di sini.
+              <p className="font-semibold text-xs text-slate-600">Tidak ada notifikasi aktif</p>
+              <p className="text-[10px] text-slate-400 leading-relaxed max-w-[220px] mx-auto">
+                Pemberitahuan surat masuk/keluar, progres program kerja, dan persetujuan akun riil akan tampil di sini.
               </p>
             </div>
           )}

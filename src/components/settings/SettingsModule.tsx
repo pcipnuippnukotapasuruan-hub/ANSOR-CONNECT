@@ -26,9 +26,10 @@ import { UserRole, BranchAccount, Organization, KorwilInfo, Member, OrgType } fr
 
 interface SettingsModuleProps {
   members?: Member[];
+  demoPurged?: boolean;
 }
 
-export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) => {
+export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [], demoPurged = false }) => {
   const {
     currentUser,
     userProfile,
@@ -542,7 +543,8 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
                 <tbody className="divide-y divide-slate-100">
                   {filteredOrgs.map((org) => {
                     const realKaderCount = members.filter((m) => m.organizationId === org.id).length;
-                    const displayCount = realKaderCount > 0 ? realKaderCount : org.memberCount || 0;
+                    const displayCount =
+                      demoPurged || realKaderCount > 0 ? realKaderCount : org.memberCount || 0;
                     return (
                       <tr key={org.id} className="hover:bg-slate-50/70">
                         <td className="py-3 px-4">

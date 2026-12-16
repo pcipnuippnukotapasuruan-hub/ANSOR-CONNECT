@@ -644,8 +644,31 @@ export async function purgeAllDemoData(
     }
   }
 
+  const now = new Date().toISOString();
+
+  // Reset demo counters on organization units while preserving PC/PAC/PR hierarchy & leadership info
   try {
-    const now = new Date().toISOString();
+    const orgsSnap = await getDocs(collection(db, 'organizations'));
+    if (!orgsSnap.empty) {
+      for (let i = 0; i < orgsSnap.docs.length; i += 400) {
+        const chunk = orgsSnap.docs.slice(i, i + 400);
+        const batch = writeBatch(db);
+        chunk.forEach((d) => {
+          batch.update(d.ref, {
+            memberCount: 0,
+            alumniCount: 0,
+            programCount: 0,
+            updatedAt: now,
+          });
+        });
+        await batch.commit();
+      }
+    }
+  } catch (err) {
+    console.warn('Reset counter organisasi dilewati:', err);
+  }
+
+  try {
     await setDoc(
       doc(db, 'systemSettings', 'demoConfig'),
       stripUndefined({
