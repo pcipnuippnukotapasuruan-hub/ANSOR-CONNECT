@@ -26,6 +26,7 @@
         "approvedBy": { "type": "string", "maxLength": 200 },
         "approvedAt": { "type": "string", "maxLength": 64 },
         "rejectionReason": { "type": "string", "maxLength": 500 },
+        "branchAccountId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
         "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
@@ -211,6 +212,7 @@
         "confidenceScore": { "type": "number" },
         "extractedByAi": { "type": "boolean" },
         "summary": { "type": "string", "maxLength": 2000 },
+        "receivedByOrgIds": { "type": "array", "description": "Daftar ID unit yang telah mengonfirmasi penerimaan surat" },
         "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
         "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },

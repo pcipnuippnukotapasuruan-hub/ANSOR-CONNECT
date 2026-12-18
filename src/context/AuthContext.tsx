@@ -275,7 +275,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               initialOrgName = 'PC GP ANSOR Kota Pasuruan';
               initialOrgLevel = 'PC';
               initialStatus = 'active';
-            } else if (matchingBranchAcc && matchingBranchAcc.id === `acc-${matchingBranchAcc.organizationId}`) {
+            } else if (matchingBranchAcc) {
               const matchedOrg = INITIAL_ORGANIZATIONS.find((o) => o.id === matchingBranchAcc.organizationId);
               initialRole = normalizeUserRole(matchingBranchAcc.role);
               initialOrgId = matchingBranchAcc.organizationId;
@@ -294,6 +294,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               organizationName: initialOrgName,
               organizationLevel: initialOrgLevel,
               status: initialStatus,
+              branchAccountId: matchingBranchAcc?.id,
               requestedOrgId: matchingBranchAcc ? matchingBranchAcc.organizationId : 'pac-panggungrejo',
               requestedOrgName: matchingBranchAcc ? matchingBranchAcc.organizationName : 'PAC GP ANSOR Panggungrejo',
               requestedRole: matchingBranchAcc ? normalizeUserRole(matchingBranchAcc.role) : 'PENGURUS_PAC',
@@ -359,6 +360,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 data.organizationLevel = targetLevel;
                 data.role = targetRole;
                 data.status = 'approved';
+                data.branchAccountId = matchingBranchAcc.id;
                 await setDoc(
                   userDocRef,
                   {
@@ -367,6 +369,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                     organizationLevel: targetLevel,
                     role: targetRole,
                     status: 'approved',
+                    branchAccountId: matchingBranchAcc.id,
+                    updatedAt: new Date().toISOString(),
                   },
                   { merge: true }
                 );

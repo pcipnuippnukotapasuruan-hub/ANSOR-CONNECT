@@ -8,6 +8,7 @@ import {
   Alumni,
   Program,
   Letter,
+  Disposition,
   TalentProfile,
   Partner,
   Opportunity,
@@ -107,6 +108,7 @@ const AppContent: React.FC = () => {
   const [alumni, setAlumni] = useState<Alumni[]>([]);
   const [programs, setPrograms] = useState<Program[]>([]);
   const [letters, setLetters] = useState<Letter[]>([]);
+  const [dispositions, setDispositions] = useState<Disposition[]>([]);
   const [talents, setTalents] = useState<TalentProfile[]>([]);
   const [partners, setPartners] = useState<Partner[]>([]);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
@@ -143,6 +145,7 @@ const AppContent: React.FC = () => {
       setAlumni([]);
       setPrograms([]);
       setLetters([]);
+      setDispositions([]);
       setTalents([]);
       setPartners([]);
       setOpportunities([]);
@@ -182,6 +185,14 @@ const AppContent: React.FC = () => {
       (err) => console.warn('Realtime letters listener info:', err)
     );
 
+    const unsubDispositions = onSnapshot(
+      query(collection(db, 'dispositions'), limit(500)),
+      (snapshot) => {
+        setDispositions(snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as Disposition)));
+      },
+      (err) => console.warn('Realtime dispositions listener info:', err)
+    );
+
     const unsubTalents = onSnapshot(
       query(collection(db, 'talentProfiles'), limit(500)),
       (snapshot) => {
@@ -219,6 +230,7 @@ const AppContent: React.FC = () => {
       unsubAlumni();
       unsubPrograms();
       unsubLetters();
+      unsubDispositions();
       unsubTalents();
       unsubPartners();
       unsubOpportunities();
@@ -348,7 +360,7 @@ const AppContent: React.FC = () => {
       case 'programs':
         return <ProgramsModule programs={programs} />;
       case 'letters':
-        return <SmartLetterModule letters={letters} />;
+        return <SmartLetterModule letters={letters} dispositions={dispositions} />;
       case 'talent':
         return (
           <TalentConnectModule

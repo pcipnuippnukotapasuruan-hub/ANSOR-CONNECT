@@ -94,6 +94,46 @@ service cloud.firestore {
       );
     }
 
+    function isApprovedBranchWhitelist(data) {
+      return (
+        exists(/databases/$(database)/documents/branchAccounts/$(('acc-' + data.organizationId))) &&
+        get(/databases/$(database)/documents/branchAccounts/$(('acc-' + data.organizationId))).data.email.lower() == request.auth.token.email.lower() &&
+        get(/databases/$(database)/documents/branchAccounts/$(('acc-' + data.organizationId))).data.status == 'approved' &&
+        get(/databases/$(database)/documents/branchAccounts/$(('acc-' + data.organizationId))).data.role == data.role
+      ) || (
+        'branchAccountId' in data &&
+        isValidId(data.branchAccountId) &&
+        exists(/databases/$(database)/documents/branchAccounts/$(data.branchAccountId)) &&
+        get(/databases/$(database)/documents/branchAccounts/$(data.branchAccountId)).data.email.lower() == request.auth.token.email.lower() &&
+        get(/databases/$(database)/documents/branchAccounts/$(data.branchAccountId)).data.status == 'approved' &&
+        get(/databases/$(database)/documents/branchAccounts/$(data.branchAccountId)).data.organizationId == data.organizationId &&
+        get(/databases/$(database)/documents/branchAccounts/$(data.branchAccountId)).data.role == data.role
+      );
+    }
+
+    function isBroadcastTargetAuthorized(destOrgId) {
+      return isApprovedUser() && (
+        destOrgId in ['all-pac-pr', 'all-units'] ||
+        destOrgId == ('all-pr-' + userDoc().organizationId) ||
+        (
+          exists(/databases/$(database)/documents/organizations/$(userDoc().organizationId)) &&
+          'parentOrgId' in get(/databases/$(database)/documents/organizations/$(userDoc().organizationId)).data &&
+          destOrgId == ('all-pr-' + get(/databases/$(database)/documents/organizations/$(userDoc().organizationId)).data.parentOrgId)
+        )
+      );
+    }
+
+    function canManageLetterDisposition(letterId) {
+      return isPcAdmin() || (
+        isApprovedUser() &&
+        exists(/databases/$(database)/documents/letters/$(letterId)) && (
+          isOrgAuthorized(get(/databases/$(database)/documents/letters/$(letterId)).data.destinationOrgId) ||
+          isBroadcastTargetAuthorized(get(/databases/$(database)/documents/letters/$(letterId)).data.destinationOrgId) ||
+          isOrgAuthorized(get(/databases/$(database)/documents/letters/$(letterId)).data.originOrgId)
+        )
+      );
+    }
+
     // 3. Entity Validation Helpers (Validation Blueprints)
     function isValidUser(data) {
       return data.keys().hasAll(['uid', 'email', 'role', 'organizationId', 'status']) &&
@@ -102,7 +142,7 @@ service cloud.firestore {
           'organizationName', 'organizationLevel', 'status', 'phone', 'department',
           'requestedOrgId', 'requestedOrgName', 'requestedRole', 'requestedNote',
           'requestedAt', 'approvedBy', 'approvedAt', 'rejectionReason',
-          'createdAt', 'updatedAt', 'serverCreatedAt', 'serverUpdatedAt'
+          'branchAccountId', 'createdAt', 'updatedAt', 'serverCreatedAt', 'serverUpdatedAt'
         ]) &&
         isValidId(data.uid) &&
         data.email is string && data.email.size() > 0 && data.email.size() <= 200 &&
@@ -126,6 +166,7 @@ service cloud.firestore {
         isOptString(data, 'approvedBy', 200) &&
         isOptString(data, 'approvedAt', 64) &&
         isOptString(data, 'rejectionReason', 500) &&
+        isOptString(data, 'branchAccountId', 128) &&
         isOptString(data, 'createdAt', 64) &&
         isOptString(data, 'updatedAt', 64);
     }
@@ -300,7 +341,8 @@ service cloud.firestore {
           'subject', 'activityName', 'issueDate', 'activityDate', 'activityTime',
           'activityLocation', 'personInCharge', 'signerName', 'signerTitle',
           'attachments', 'fileUrl', 'notes', 'status', 'confidenceScore',
-          'extractedByAi', 'needsVerificationFields', 'summary', 'createdAt', 'updatedAt'
+          'extractedByAi', 'needsVerificationFields', 'summary', 'receivedByOrgIds',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.originOrgId) &&
@@ -326,7 +368,16 @@ service cloud.firestore {
         isOptString(data, 'notes', 2000) &&
         isOptNumber(data, 'confidenceScore') &&
         isOptBool(data, 'extractedByAi') &&
-        (!( 'needsVerificationFields' in data ) || (data.needsVerificationFields is list && data.needsVerificationFields.size() <= 20)) &&
+        (!( 'needsVerificationFields' in data ) || (
+          data.needsVerificationFields is list &&
+          data.needsVerificationFields.size() <= 20 &&
+          (data.needsVerificationFields.size() == 0 || (data.needsVerificationFields[0] is string && data.needsVerificationFields[0].size() <= 100))
+        )) &&
+        (!( 'receivedByOrgIds' in data ) || (
+          data.receivedByOrgIds is list &&
+          data.receivedByOrgIds.size() <= 50 &&
+          (data.receivedByOrgIds.size() == 0 || (data.receivedByOrgIds[0] is string && data.receivedByOrgIds[0].size() <= 128))
+        )) &&
         isOptString(data, 'summary', 2000) &&
         isOptString(data, 'createdAt', 64) &&
         isOptString(data, 'updatedAt', 64);
@@ -563,10 +614,7 @@ service cloud.firestore {
           request.auth.uid == userId &&
           incoming().uid == request.auth.uid &&
           incoming().status == 'approved' &&
-          exists(/databases/$(database)/documents/branchAccounts/$(('acc-' + incoming().organizationId))) &&
-          get(/databases/$(database)/documents/branchAccounts/$(('acc-' + incoming().organizationId))).data.email.lower() == request.auth.token.email.lower() &&
-          get(/databases/$(database)/documents/branchAccounts/$(('acc-' + incoming().organizationId))).data.status == 'approved' &&
-          get(/databases/$(database)/documents/branchAccounts/$(('acc-' + incoming().organizationId))).data.role == incoming().role
+          isApprovedBranchWhitelist(incoming())
         )
       );
 
@@ -578,6 +626,16 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly([
             'displayName', 'photoURL', 'phone', 'requestedOrgId',
             'requestedOrgName', 'requestedNote', 'updatedAt', 'serverUpdatedAt'
+          ])
+        ) ||
+        (
+          request.auth.uid == userId &&
+          incoming().uid == existing().uid &&
+          incoming().status == 'approved' &&
+          isApprovedBranchWhitelist(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'organizationId', 'organizationName', 'organizationLevel',
+            'role', 'status', 'branchAccountId', 'updatedAt', 'serverUpdatedAt'
           ])
         )
       );
@@ -705,16 +763,22 @@ service cloud.firestore {
       );
     }
 
-    // LETTERS
+    // LETTERS (Inter-Org PC <-> PAC <-> PR)
     match /letters/{letterId} {
       allow get: if isApprovedUser() && isValidId(letterId);
       allow list: if isApprovedUser() && (isPcAdmin() || existing().originOrgId is string);
       allow create: if isApprovedUser() && isValidId(letterId) && isValidLetter(incoming()) && (
-        isPcAdmin() || isOrgAuthorized(incoming().originOrgId)
+        isPcAdmin() ||
+        isOrgAuthorized(incoming().originOrgId) ||
+        (incoming().letterType == 'masuk' && isOrgAuthorized(incoming().destinationOrgId))
       );
       allow update: if isApprovedUser() && isValidId(letterId) && isValidLetter(incoming()) && (
-        isPcAdmin() || (
-          (isOrgAuthorized(existing().originOrgId) || isOrgAuthorized(existing().destinationOrgId)) &&
+        isPcAdmin() ||
+        (
+          (
+            isOrgAuthorized(existing().originOrgId) ||
+            (existing().letterType == 'masuk' && isOrgAuthorized(existing().destinationOrgId))
+          ) &&
           incoming().id == existing().id &&
           incoming().originOrgId == existing().originOrgId &&
           incoming().diff(existing()).affectedKeys().hasOnly([
@@ -724,13 +788,34 @@ service cloud.firestore {
             'activityTime', 'activityLocation', 'personInCharge', 'signerName',
             'signerTitle', 'attachments', 'fileUrl', 'notes', 'status',
             'confidenceScore', 'extractedByAi', 'needsVerificationFields',
-            'summary', 'updatedAt'
+            'summary', 'receivedByOrgIds', 'updatedAt'
           ])
+        ) ||
+        (
+          isOrgAuthorized(existing().destinationOrgId) &&
+          incoming().id == existing().id &&
+          incoming().originOrgId == existing().originOrgId &&
+          incoming().destinationOrgId == existing().destinationOrgId &&
+          incoming().status in ['received', 'verified', 'dispositioned', 'processed', 'archived'] &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'notes', 'receivedByOrgIds', 'updatedAt'
+          ])
+        ) ||
+        (
+          isBroadcastTargetAuthorized(existing().destinationOrgId) &&
+          incoming().id == existing().id &&
+          incoming().originOrgId == existing().originOrgId &&
+          incoming().destinationOrgId == existing().destinationOrgId &&
+          'receivedByOrgIds' in incoming() &&
+          (!('receivedByOrgIds' in existing()) || incoming().receivedByOrgIds.hasAll(existing().receivedByOrgIds)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['receivedByOrgIds', 'updatedAt'])
         )
       );
       allow delete: if isSuperAdmin() || (
         isApprovedUser() && isValidId(letterId) && (
-          isPcAdmin() || isOrgAuthorized(existing().originOrgId)
+          isPcAdmin() ||
+          isOrgAuthorized(existing().originOrgId) ||
+          (existing().letterType == 'masuk' && isOrgAuthorized(existing().destinationOrgId))
         )
       );
     }
@@ -739,12 +824,20 @@ service cloud.firestore {
     match /dispositions/{dispositionId} {
       allow get: if isApprovedUser() && isValidId(dispositionId);
       allow list: if isApprovedUser() && (isPcAdmin() || existing().letterId is string);
-      allow create: if isPcAdmin() && isValidId(dispositionId) && isValidDisposition(incoming()) &&
-        exists(/databases/$(database)/documents/letters/$(incoming().letterId));
-      allow update: if isPcAdmin() && isValidId(dispositionId) && isValidDisposition(incoming()) &&
+      allow create: if isApprovedUser() && isValidId(dispositionId) && isValidDisposition(incoming()) &&
+        exists(/databases/$(database)/documents/letters/$(incoming().letterId)) &&
+        canManageLetterDisposition(incoming().letterId);
+      allow update: if isApprovedUser() && isValidId(dispositionId) && isValidDisposition(incoming()) &&
+        canManageLetterDisposition(existing().letterId) &&
         incoming().id == existing().id &&
-        incoming().letterId == existing().letterId;
-      allow delete: if isSuperAdmin() || (isPcAdmin() && isValidId(dispositionId));
+        incoming().letterId == existing().letterId &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'targetUserId', 'targetUserName', 'instructions', 'priority',
+          'deadline', 'status', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isSuperAdmin() || (
+        isApprovedUser() && isValidId(dispositionId) && canManageLetterDisposition(existing().letterId)
+      );
     }
 
     // TALENT PROFILES

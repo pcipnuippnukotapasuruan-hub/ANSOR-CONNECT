@@ -8,6 +8,7 @@ import {
   UserProfile,
 } from '../types/index.ts';
 import { isRecordInOrgScope } from './orgUtils.ts';
+import { getLetterDirectionForOrg, isLetterVisibleToOrg } from './letterUtils.ts';
 
 export interface BuildLiveNotificationsInput {
   letters: Letter[];
@@ -44,14 +45,13 @@ export function buildLiveNotifications(input: BuildLiveNotificationsInput): AppN
   const scopedLetters = letters.filter(
     (l) =>
       ACTIONABLE_LETTER_STATUSES.has(l.status) &&
-      (l.destinationOrgId === 'all-pac-pr' ||
-        l.destinationOrgId === 'all-units' ||
-        isRecordInOrgScope(l.originOrgId, activeOrgId, organizations, l.destinationOrgId))
+      isLetterVisibleToOrg(l, activeOrgId, organizations)
   );
 
   for (const ltr of scopedLetters.slice(0, 6)) {
     const id = `notif-letter-${ltr.id}`;
-    const direction = ltr.letterType === 'masuk' ? 'Surat Masuk' : 'Surat Keluar';
+    const effectiveDirection = getLetterDirectionForOrg(ltr, activeOrgId, organizations);
+    const direction = effectiveDirection === 'masuk' ? 'Surat Masuk' : 'Surat Keluar';
     list.push({
       id,
       title: `${direction}: ${ltr.letterNumber}`,

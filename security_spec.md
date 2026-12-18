@@ -26,4 +26,4 @@
 9. **Denial-of-Wallet String Bloat**: `CREATE /news/n-1` with `title` > 240 chars or `content` > 20,000 chars -> `PERMISSION_DENIED`.
 10. **Shadow / Ghost Field Injection**: `CREATE /programs/p-1` with unexpected field `isVerified: true` or `bypassAudit: true` -> `PERMISSION_DENIED`.
 11. **Audit Log Tampering**: Any user executes `UPDATE` or `DELETE` on `/auditLogs/log-1` -> `PERMISSION_DENIED`.
-12. **Letter Forgery Origin**: Approved `PR Bakalan` user creates letter claiming `originOrgId: "pc-kota-pasuruan"` -> `PERMISSION_DENIED`.
+12. **Letter Forgery Origin**: Approved `PR Bakalan` user creates outgoing letter (`letterType: "keluar"`) claiming `originOrgId: "pc-kota-pasuruan"` -> `PERMISSION_DENIED`.

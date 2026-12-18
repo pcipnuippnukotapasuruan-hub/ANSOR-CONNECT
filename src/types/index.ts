@@ -34,6 +34,7 @@ export interface UserProfile {
   approvedBy?: string;
   approvedAt?: string;
   rejectionReason?: string;
+  branchAccountId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -230,6 +231,7 @@ export interface Letter {
   extractedByAi?: boolean;
   needsVerificationFields?: string[];
   summary?: string;
+  receivedByOrgIds?: string[];
   createdAt: string;
   updatedAt: string;
 }

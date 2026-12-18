@@ -42,6 +42,10 @@ import {
   getOrganizationHierarchyStats,
   isRecordInOrgScope,
 } from '../../lib/orgUtils.ts';
+import {
+  getLetterDirectionForOrg,
+  isLetterVisibleToOrg,
+} from '../../lib/letterUtils.ts';
 
 interface DashboardProps {
   members: Member[];
@@ -112,11 +116,8 @@ export const OverviewDashboard: React.FC<DashboardProps> = ({
   const scopedPrograms = programs.filter((p) =>
     isRecordInOrgScope(p.organizationId, activeOrgId, orgsSource, p.executorPcId)
   );
-  const scopedLetters = letters.filter(
-    (l) =>
-      l.destinationOrgId === 'all-pac-pr' ||
-      l.destinationOrgId === 'all-units' ||
-      isRecordInOrgScope(l.originOrgId, activeOrgId, orgsSource, l.destinationOrgId)
+  const scopedLetters = letters.filter((l) =>
+    isLetterVisibleToOrg(l, activeOrgId, orgsSource)
   );
   const scopedTalents = talents.filter((t) =>
     isRecordInOrgScope(t.organizationId, activeOrgId, orgsSource)
@@ -131,8 +132,12 @@ export const OverviewDashboard: React.FC<DashboardProps> = ({
     includeRootPc: false,
   });
 
-  const lettersMasuk = scopedLetters.filter((l) => l.letterType === 'masuk');
-  const lettersKeluar = scopedLetters.filter((l) => l.letterType === 'keluar');
+  const lettersMasuk = scopedLetters.filter(
+    (l) => getLetterDirectionForOrg(l, activeOrgId, orgsSource) === 'masuk'
+  );
+  const lettersKeluar = scopedLetters.filter(
+    (l) => getLetterDirectionForOrg(l, activeOrgId, orgsSource) === 'keluar'
+  );
   const distributedTalents = scopedTalents.filter((t) =>
     ['direkomendasikan', 'diterima', 'ditempatkan'].includes(t.distributionStatus)
   );
@@ -746,34 +751,37 @@ export const OverviewDashboard: React.FC<DashboardProps> = ({
                   Belum ada surat tercatat untuk unit ini.
                 </div>
               ) : (
-                scopedLetters.slice(0, 3).map((ltr) => (
-                  <div
-                    key={ltr.id}
-                    className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between text-[11px] gap-2">
-                      <span className="font-mono font-bold text-purple-900 truncate">
-                        [{ltr.indexCode}] {ltr.letterNumber}
-                      </span>
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded shrink-0 ${
-                          ltr.letterType === 'masuk'
-                            ? 'bg-blue-100 text-blue-800'
-                            : 'bg-emerald-100 text-emerald-800'
-                        }`}
-                      >
-                        Surat {ltr.letterType.toUpperCase()}
-                      </span>
+                scopedLetters.slice(0, 3).map((ltr) => {
+                  const effectiveDirection = getLetterDirectionForOrg(ltr, activeOrgId, orgsSource);
+                  return (
+                    <div
+                      key={ltr.id}
+                      className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between text-[11px] gap-2">
+                        <span className="font-mono font-bold text-purple-900 truncate">
+                          [{ltr.indexCode}] {ltr.letterNumber}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded shrink-0 ${
+                            effectiveDirection === 'masuk'
+                              ? 'bg-blue-100 text-blue-800'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          Surat {effectiveDirection.toUpperCase()}
+                        </span>
+                      </div>
+                      <h4 className="text-xs font-bold text-slate-900 leading-snug line-clamp-1">
+                        {ltr.subject}
+                      </h4>
+                      <div className="flex items-center justify-between text-[11px] text-slate-500">
+                        <span className="truncate">Asal: {ltr.originOrgName}</span>
+                        <span className="shrink-0">Tgl: {ltr.issueDate}</span>
+                      </div>
                     </div>
-                    <h4 className="text-xs font-bold text-slate-900 leading-snug line-clamp-1">
-                      {ltr.subject}
-                    </h4>
-                    <div className="flex items-center justify-between text-[11px] text-slate-500">
-                      <span className="truncate">Asal: {ltr.originOrgName}</span>
-                      <span className="shrink-0">Tgl: {ltr.issueDate}</span>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>

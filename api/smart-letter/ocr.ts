@@ -1,5 +1,13 @@
 import { processSmartLetterOcr } from '../_lib/geminiHandlers';
 
+export const config = {
+  api: {
+    bodyParser: {
+      sizeLimit: '10mb',
+    },
+  },
+};
+
 export default async function handler(req: any, res: any) {
   if (req.method === 'OPTIONS') {
     return res.status(204).end();

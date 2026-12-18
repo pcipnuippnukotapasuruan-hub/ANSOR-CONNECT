@@ -8,8 +8,10 @@ import {
   deleteDoc,
   serverTimestamp,
   writeBatch,
+  arrayUnion,
 } from 'firebase/firestore';
 import { db, auth } from './firebase.ts';
+import { buildValidatedLetterPayload, isBroadcastDestination, MAX_FIRESTORE_FILE_URL_LENGTH } from './letterUtils.ts';
 import { handleFirestoreError, OperationType } from './firestoreErrors.ts';
 import {
   Member,
@@ -359,8 +361,9 @@ export async function deleteAlumni(id: string): Promise<void> {
 export async function createLetter(letter: Omit<Letter, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> {
   const newId = `ltr-${Date.now()}`;
   const now = new Date().toISOString();
+  const sanitized = buildValidatedLetterPayload(letter);
   const docData = stripUndefined({
-    ...letter,
+    ...sanitized,
     id: newId,
     createdAt: now,
     updatedAt: now,
@@ -374,16 +377,64 @@ export async function createLetter(letter: Omit<Letter, 'id' | 'createdAt' | 'up
 }
 
 export async function updateLetter(id: string, updates: Partial<Letter>): Promise<void> {
+  const safeUpdates: Partial<Letter> = { ...updates };
+  if (typeof safeUpdates.fileUrl === 'string' && safeUpdates.fileUrl.length > MAX_FIRESTORE_FILE_URL_LENGTH) {
+    safeUpdates.fileUrl = '';
+  }
   try {
     await updateDoc(
       doc(db, 'letters', id),
       stripUndefined({
-        ...updates,
+        ...safeUpdates,
         updatedAt: new Date().toISOString(),
       })
     );
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `letters/${id}`);
+  }
+}
+
+export async function confirmLetterReceipt(
+  letter: Pick<Letter, 'id' | 'destinationOrgId' | 'status'>,
+  viewerOrgId: string
+): Promise<void> {
+  const now = new Date().toISOString();
+  const payload = isBroadcastDestination(letter.destinationOrgId)
+    ? {
+        receivedByOrgIds: arrayUnion(viewerOrgId),
+        updatedAt: now,
+      }
+    : {
+        status: letter.status === 'sent' || letter.status === 'draft' ? 'received' : letter.status,
+        receivedByOrgIds: arrayUnion(viewerOrgId),
+        updatedAt: now,
+      };
+  try {
+    await updateDoc(doc(db, 'letters', letter.id), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `letters/${letter.id}`);
+  }
+}
+
+export async function updateLetterStatusByRecipient(
+  letterId: string,
+  status: Letter['status'],
+  viewerOrgId: string,
+  notes?: string
+): Promise<void> {
+  const now = new Date().toISOString();
+  try {
+    await updateDoc(
+      doc(db, 'letters', letterId),
+      stripUndefined({
+        status,
+        notes,
+        receivedByOrgIds: arrayUnion(viewerOrgId),
+        updatedAt: now,
+      })
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `letters/${letterId}`);
   }
 }
 
@@ -396,7 +447,10 @@ export async function deleteLetter(id: string): Promise<void> {
 }
 
 // DISPOSITION CRUD
-export async function createDisposition(disp: Omit<Disposition, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> {
+export async function createDisposition(
+  disp: Omit<Disposition, 'id' | 'createdAt' | 'updatedAt'>,
+  options?: { isBroadcast?: boolean; issuerOrgId?: string }
+): Promise<string> {
   const newId = `dsp-${Date.now()}`;
   const now = new Date().toISOString();
   const docData = stripUndefined({
@@ -408,14 +462,44 @@ export async function createDisposition(disp: Omit<Disposition, 'id' | 'createdA
   try {
     const batch = writeBatch(db);
     batch.set(doc(db, 'dispositions', newId), docData);
-    batch.update(doc(db, 'letters', disp.letterId), {
-      status: 'dispositioned',
-      updatedAt: now,
-    });
+    if (options?.isBroadcast && options?.issuerOrgId) {
+      batch.update(doc(db, 'letters', disp.letterId), {
+        receivedByOrgIds: arrayUnion(options.issuerOrgId),
+        updatedAt: now,
+      });
+    } else {
+      const letterUpdate: Record<string, any> = {
+        status: 'dispositioned',
+        updatedAt: now,
+      };
+      if (options?.issuerOrgId) {
+        letterUpdate.receivedByOrgIds = arrayUnion(options.issuerOrgId);
+      }
+      batch.update(doc(db, 'letters', disp.letterId), letterUpdate);
+    }
     await batch.commit();
     return newId;
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, `dispositions/${newId}`);
+  }
+}
+
+export async function updateDispositionStatus(
+  dispositionId: string,
+  status: Disposition['status'],
+  notes?: string
+): Promise<void> {
+  try {
+    await updateDoc(
+      doc(db, 'dispositions', dispositionId),
+      stripUndefined({
+        status,
+        notes,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `dispositions/${dispositionId}`);
   }
 }
 
