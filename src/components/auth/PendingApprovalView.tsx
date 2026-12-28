@@ -69,7 +69,7 @@ export const PendingApprovalView: React.FC = () => {
             ANSOR CONNECT
           </h1>
           <p className="text-xs sm:text-sm text-emerald-200 font-medium mt-1">
-            PC GP ANSOR Kota Pasuruan — 4 PAC &amp; 34 Pimpinan Ranting
+            PC GP ANSOR Kota Pasuruan — {pacOrgs.length} PAC &amp; {prOrgs.length} Pimpinan Ranting
           </p>
 
           <div className="mt-4 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-black bg-amber-400 text-emerald-950 shadow-sm">
@@ -111,7 +111,7 @@ export const PendingApprovalView: React.FC = () => {
                   {isRejected
                     ? userProfile?.rejectionReason ||
                       'Akun Anda belum disetujui. Hubungi Sekretariat PC GP ANSOR Kota Pasuruan untuk konfirmasi.'
-                    : 'Untuk menjaga kerahasiaan data kader di 4 PAC dan 34 Pimpinan Ranting se-Kota Pasuruan, akun Google Anda harus diverifikasi terlebih dahulu oleh Super Admin PC GP ANSOR Kota Pasuruan.'}
+                    : `Untuk menjaga kerahasiaan data kader di ${pacOrgs.length} PAC dan ${prOrgs.length} Pimpinan Ranting se-Kota Pasuruan, akun Google Anda harus diverifikasi terlebih dahulu oleh Super Admin PC GP ANSOR Kota Pasuruan.`}
                 </p>
               </div>
             </div>
@@ -157,7 +157,7 @@ export const PendingApprovalView: React.FC = () => {
                 className="w-full px-4 py-2.5 border border-slate-300 rounded-xl bg-white font-medium text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-700"
               >
                 <option value={ROOT_ORG_ID}>PC GP ANSOR Kota Pasuruan (Pimpinan Cabang)</option>
-                <optgroup label="Pimpinan Anak Cabang (4 PAC Kecamatan)">
+                <optgroup label={`Pimpinan Anak Cabang (${pacOrgs.length} PAC)`}>
                   {pacOrgs.map((pac) => (
                     <option key={pac.id} value={pac.id}>
                       {pac.name} ({pac.code})

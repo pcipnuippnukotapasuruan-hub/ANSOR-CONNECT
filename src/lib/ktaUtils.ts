@@ -424,7 +424,7 @@ async function renderFrontSide(
 
   ctx.fillStyle = 'rgba(255,255,255,0.68)';
   ctx.font = '500 14px system-ui, -apple-system, sans-serif';
-  ctx.fillText('Terintegrasi 4 PAC Kecamatan & 34 Pimpinan Ranting Kelurahan', 148, 124);
+  ctx.fillText('Terintegrasi 5 PAC & 34 Pimpinan Ranting Kelurahan', 148, 124);
 
   // Top-right badge
   const badgeLabel = `${member.cadreLevel || 'KADER'}`;

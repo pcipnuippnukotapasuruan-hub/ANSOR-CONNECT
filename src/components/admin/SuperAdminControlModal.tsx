@@ -30,6 +30,9 @@ import {
   saveBranchAccount,
   updateBranchAccountApproval,
   deleteBranchAccount,
+  deleteBranchAccountsBatch,
+  deleteAllBranchAccounts,
+  isLegacyDemoBranchAccount,
 } from '../../lib/dataService.ts';
 import { formatRoleLabel, getOrganizationHierarchyStats } from '../../lib/orgUtils.ts';
 import { BranchAccount } from '../../types/index.ts';
@@ -93,7 +96,7 @@ export const SuperAdminControlModal: React.FC<SuperAdminControlModalProps> = ({
     const confirmed = await confirmAction({
       title: 'Kosongkan Data Demo Permanen?',
       message:
-        'Seluruh data kader simulasi, surat demo, program kerja, talenta, dan berita demo akan dihapus permanen. Struktur PC, 4 PAC, dan 34 PR tetap utuh.',
+        `Seluruh data kader simulasi, surat demo, program kerja, talenta, berita demo, dan email whitelist demo akan dihapus permanen. Struktur PC, ${hierarchyStats.pacCount} PAC, dan ${hierarchyStats.prCount} PR tetap utuh.`,
       confirmLabel: 'Hapus Permanen',
       tone: 'danger',
     });
@@ -102,7 +105,7 @@ export const SuperAdminControlModal: React.FC<SuperAdminControlModalProps> = ({
     setIsProcessing(true);
     setStatusMessage(null);
     try {
-      const res = await purgeAllDemoData(adminEmail);
+      const res = await purgeAllDemoData(adminEmail, { includeBranchAccounts: true });
       if (res.success) {
         setStatusMessage({ type: 'success', text: res.message });
         setPurgeSafetyPhrase('');
@@ -249,6 +252,50 @@ export const SuperAdminControlModal: React.FC<SuperAdminControlModalProps> = ({
       showToast(msg, 'success');
     } catch (err: any) {
       showToast('Gagal menghapus akun: ' + (err?.message || err), 'error');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const legacyDemoAccounts = branchAccounts.filter((acc) => isLegacyDemoBranchAccount(acc));
+
+  const handleDeleteAllDemo = async () => {
+    if (legacyDemoAccounts.length === 0) return;
+    const confirmed = await confirmAction({
+      title: `Hapus ${legacyDemoAccounts.length} Email Demo?`,
+      message: 'Semua email bawaan / demo akan dihapus permanen dari Firestore.',
+      confirmLabel: 'Hapus Demo',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+    try {
+      setIsProcessing(true);
+      const count = await deleteBranchAccountsBatch(legacyDemoAccounts.map((a) => a.id), adminEmail, 'Hapus email demo dari modal');
+      setStatusMessage({ type: 'success', text: `${count} email demo berhasil dihapus permanen.` });
+      showToast(`${count} email demo berhasil dihapus permanen.`, 'success');
+    } catch (err: any) {
+      showToast('Gagal menghapus email demo: ' + (err?.message || err), 'error');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleDeleteAllAccounts = async () => {
+    if (branchAccounts.length === 0) return;
+    const confirmed = await confirmAction({
+      title: `Kosongkan Semua (${branchAccounts.length}) Whitelist Email?`,
+      message: 'Seluruh email whitelist PAC & PR akan dihapus permanen dari Firestore dan tidak akan kembali otomatis.',
+      confirmLabel: 'Hapus Semua',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+    try {
+      setIsProcessing(true);
+      const count = await deleteAllBranchAccounts(adminEmail);
+      setStatusMessage({ type: 'success', text: `Seluruh ${count} whitelist email berhasil dihapus permanen.` });
+      showToast(`Seluruh ${count} whitelist email berhasil dihapus permanen.`, 'success');
+    } catch (err: any) {
+      showToast('Gagal menghapus semua whitelist: ' + (err?.message || err), 'error');
     } finally {
       setIsProcessing(false);
     }
@@ -477,6 +524,36 @@ export const SuperAdminControlModal: React.FC<SuperAdminControlModalProps> = ({
               </div>
             </div>
 
+            {branchAccounts.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900 text-white px-4 py-2.5 rounded-2xl shrink-0">
+                <span className="text-xs font-semibold">
+                  Total: <strong className="text-amber-300 tabular-nums">{branchAccounts.length}</strong> email
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {legacyDemoAccounts.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleDeleteAllDemo}
+                      disabled={isProcessing}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-emerald-950 text-xs font-black cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Hapus Email Demo ({legacyDemoAccounts.length})</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleDeleteAllAccounts}
+                    disabled={isProcessing}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Hapus Semua Whitelist</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="bg-emerald-50/80 border border-emerald-200 rounded-2xl p-4 flex items-start gap-3 shrink-0">
               <Info className="w-5 h-5 text-emerald-800 shrink-0 mt-0.5" />
               <div className="text-xs sm:text-sm text-emerald-950">
@@ -654,7 +731,7 @@ export const SuperAdminControlModal: React.FC<SuperAdminControlModalProps> = ({
                     </div>
                   </div>
                   <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                    Menghapus data kader simulasi, surat demo, program kerja, talenta, dan berita demo. Struktur PC, 4 PAC, dan 34 PR tetap terjaga.
+                    Menghapus data kader simulasi, surat demo, program kerja, talenta, berita demo, dan seluruh whitelist email demo. Struktur PC, {hierarchyStats.pacCount} PAC, dan {hierarchyStats.prCount} PR tetap terjaga.
                   </p>
                 </div>
 
@@ -691,7 +768,7 @@ export const SuperAdminControlModal: React.FC<SuperAdminControlModalProps> = ({
                     </div>
                   </div>
                   <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                    Memulihkan kembali data awal representatif PC GP ANSOR Kota Pasuruan (4 PAC Kecamatan &amp; 34 PR Kelurahan).
+                    Memulihkan kembali data awal representatif PC GP ANSOR Kota Pasuruan ({hierarchyStats.pacCount} PAC &amp; {hierarchyStats.prCount} PR Kelurahan).
                   </p>
                 </div>
 
@@ -764,7 +841,7 @@ export const SuperAdminControlModal: React.FC<SuperAdminControlModalProps> = ({
             <form onSubmit={handleSaveAccount} className="space-y-4 text-xs sm:text-sm">
               <div>
                 <label htmlFor="modal-org-select" className="block font-bold text-slate-800 mb-1.5">
-                  Pilih Pimpinan (PC · 4 PAC · 34 PR Kelurahan)
+                  Pilih Pimpinan (PC · {hierarchyStats.pacCount} PAC · {hierarchyStats.prCount} PR Kelurahan)
                 </label>
                 <select
                   id="modal-org-select"

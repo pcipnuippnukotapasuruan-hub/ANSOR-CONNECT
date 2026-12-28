@@ -449,7 +449,7 @@ const AppContent: React.FC = () => {
               <span className="font-bold text-emerald-900">
                 ANSOR CONNECT — PC GP ANSOR Kota Pasuruan
               </span>
-              . Platform Terintegrasi 4 PAC &amp; 34 PR Kelurahan.
+              . Platform Terintegrasi 5 PAC &amp; 34 PR Kelurahan.
             </p>
             <p className="text-slate-400 font-medium">
               User: {userProfile?.email} ({formatRoleLabel(userProfile?.role)})

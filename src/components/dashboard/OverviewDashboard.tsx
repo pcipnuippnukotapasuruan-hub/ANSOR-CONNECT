@@ -461,7 +461,7 @@ export const OverviewDashboard: React.FC<DashboardProps> = ({
                   Sebaran Wilayah Teritorial GP Ansor Kota Pasuruan
                 </span>
                 <h3 className="text-base font-bold text-white mt-0.5">
-                  4 Pimpinan Anak Cabang &amp; 34 Pimpinan Ranting Kelurahan
+                  {hierarchyStats.pacCount} Pimpinan Anak Cabang &amp; {hierarchyStats.prCount} Pimpinan Ranting Kelurahan
                 </h3>
               </div>
 
@@ -802,7 +802,7 @@ export const OverviewDashboard: React.FC<DashboardProps> = ({
                     Kelola Wilayah Kecamatan GP ANSOR Kota Pasuruan
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Tambah, perbarui, atau kelola 4 Kecamatan (PAC) Kota Pasuruan.
+                    Tambah, perbarui, atau kelola {hierarchyStats.pacCount} wilayah PAC Kota Pasuruan.
                   </p>
                 </div>
               </div>

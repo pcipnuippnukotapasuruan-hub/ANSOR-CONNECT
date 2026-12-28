@@ -284,7 +284,7 @@ export async function processSmartLetterOcr(payload: {
           data: cleanBase64,
         };
 
-    const systemInstruction = `Anda adalah asisten AI OCR spesialis administrasi persuratan Gerakan Pemuda Ansor (GP ANSOR) Kota Pasuruan (meliputi PC GP ANSOR Kota Pasuruan, 4 PAC: Bugul Kidul, Gadingrejo, Panggungrejo, Purworejo, dan 34 PR Kelurahan se-Kota Pasuruan).
+    const systemInstruction = `Anda adalah asisten AI OCR spesialis administrasi persuratan Gerakan Pemuda Ansor (GP ANSOR) Kota Pasuruan (meliputi PC GP ANSOR Kota Pasuruan, 5 PAC: Panggungrejo, Gadingrejo, Purworejo, Bugul Kidul, Bangilan, dan 34 PR Kelurahan se-Kota Pasuruan).
 Baca dokumen surat resmi (foto, scan gambar, atau PDF) dengan teliti dan ekstrak ke JSON sesuai skema.
 Jangan pernah mengarang data yang tidak terlihat; isi string kosong "" dan cantumkan nama field ke needsVerificationFields bila tidak jelas/tidak ada.
 Gunakan format tanggal YYYY-MM-DD untuk issueDate dan activityDate.`;

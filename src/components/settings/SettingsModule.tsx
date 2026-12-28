@@ -18,7 +18,13 @@ import {
   Edit3,
 } from 'lucide-react';
 import { LETTER_INDEX_STANDARDS, ROOT_ORG_ID } from '../../data/organizationsData.ts';
-import { seedInitialFirestoreData, purgeAllDemoData, saveBranchAccount } from '../../lib/dataService.ts';
+import {
+  seedInitialFirestoreData,
+  purgeAllDemoData,
+  saveBranchAccount,
+  deleteBranchAccount,
+  deleteAllBranchAccounts,
+} from '../../lib/dataService.ts';
 import { BranchBackupRestoreCard } from '../common/BranchBackupRestoreCard.tsx';
 import { exportFullWebsiteData } from '../../lib/backupService.ts';
 import { countMembersByOrganization, formatOrgLevelLabel, getOrganizationHierarchyStats } from '../../lib/orgUtils.ts';
@@ -117,7 +123,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
     const ok = await confirmAction({
       title: 'Kosongkan Data Demo Permanen',
       message:
-        'Seluruh data anggota, surat, program, talenta, dan berita demo akan dihapus permanen. Struktur PC, 4 PAC, dan 34 PR tetap utuh. Lanjutkan?',
+        `Seluruh data anggota, surat, program, talenta, dan berita demo akan dihapus permanen. Struktur PC, ${hierarchyStats.pacCount} PAC, dan ${hierarchyStats.prCount} PR tetap utuh. Lanjutkan?`,
       confirmLabel: 'Hapus Bersih Data Demo',
       tone: 'danger',
     });
@@ -373,7 +379,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
   };
 
   const rolesList: { role: UserRole; title: string; desc: string }[] = [
-    { role: 'SUPER_ADMIN', title: 'Super Admin PC Kota Pasuruan', desc: 'Akses penuh 1 PC, 4 PAC, dan 34 PR Kelurahan serta konfigurasi sistem.' },
+    { role: 'SUPER_ADMIN', title: 'Super Admin PC Kota Pasuruan', desc: `Akses penuh 1 PC, ${hierarchyStats.pacCount} PAC, dan ${hierarchyStats.prCount} PR Kelurahan serta konfigurasi sistem.` },
     { role: 'ADMIN_PC', title: 'Admin PC GP ANSOR Kota Pasuruan', desc: 'Kelola data tingkat kota, persuratan resmi, serta supervisi PAC dan PR.' },
     { role: 'PENGURUS_PC', title: 'Pengurus PC', desc: 'Akses program kerja, Banser/MDS Rijalul Ansor, dan data kader tingkat kota.' },
     { role: 'ADMIN_PAC', title: 'Admin PAC (Kecamatan)', desc: 'Kelola data PAC serta seluruh PR kelurahan di wilayah kecamatannya.' },
@@ -434,7 +440,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
       <div className="flex flex-wrap items-center gap-2 bg-white p-3 rounded-2xl border border-slate-200/80">
         {[
           { id: 'organizations', label: `Master PC/PAC/PR (${allOrganizations.length})` },
-          { id: 'korwils', label: `4 Kecamatan (${allKorwils.length})` },
+          { id: 'korwils', label: `Wilayah PAC (${allKorwils.length})` },
           { id: 'indexCodes', label: 'Kode Indeks Surat (A-L)' },
           { id: 'roles', label: 'Simulasi RBAC' },
           { id: 'database', label: 'Status Cloud & Keamanan' },
@@ -601,7 +607,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
         </div>
       )}
 
-      {/* Tab 2: 4 Kecamatan */}
+      {/* Tab 2: Wilayah PAC */}
       {activeTab === 'korwils' && (
         <div className="space-y-4">
           <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -609,7 +615,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
               <div className="flex items-center gap-2">
                 <MapPin className="w-5 h-5 text-emerald-700" />
                 <h3 className="font-bold text-slate-900 text-sm">
-                  Kelola Wilayah Kecamatan Kota Pasuruan (4 PAC &amp; 34 PR Kelurahan)
+                  Kelola Wilayah PAC Kota Pasuruan ({hierarchyStats.pacCount} PAC &amp; {hierarchyStats.prCount} PR Kelurahan)
                 </h3>
               </div>
               <p className="text-xs text-slate-500 mt-1">
@@ -856,7 +862,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
                     <span>Kosongkan Seluruh Data Demo Transaksional</span>
                   </h4>
                   <p className="text-[11px] text-slate-600 mt-1">
-                    Menghapus data demo tanpa mengubah struktur 1 PC, 4 PAC, dan 34 PR.
+                    Menghapus data demo tanpa mengubah struktur 1 PC, {hierarchyStats.pacCount} PAC, dan {hierarchyStats.prCount} PR.
                   </p>
                 </div>
                 <div className="space-y-2">
@@ -885,7 +891,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
                     <span>Cadangan Penuh Seluruh Website (JSON)</span>
                   </h4>
                   <p className="text-[11px] text-slate-600 mt-1">
-                    Unduh seluruh koleksi database PC, 4 PAC, dan 34 PR dalam satu berkas JSON.
+                    Unduh seluruh koleksi database PC, {hierarchyStats.pacCount} PAC, dan {hierarchyStats.prCount} PR dalam satu berkas JSON.
                   </p>
                 </div>
                 <button
@@ -911,14 +917,47 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
                   Kelola daftar email resmi pengurus PAC dan PR yang diotorisasi.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsAddBranchModalOpen(true)}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs cursor-pointer"
-              >
-                <Plus className="w-4 h-4 text-amber-300" />
-                <span>Atur Email Akun Unit</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {branchAccounts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await confirmAction({
+                        title: `Hapus Semua (${branchAccounts.length}) Whitelist Email?`,
+                        message:
+                          'Seluruh daftar email PAC & PR akan dihapus permanen dari Firestore dan tidak akan kembali otomatis.',
+                        confirmLabel: 'Hapus Semua',
+                        tone: 'danger',
+                      });
+                      if (!ok) return;
+                      setIsSuperProcessing(true);
+                      try {
+                        const count = await deleteAllBranchAccounts(adminEmail);
+                        const msg = `Seluruh ${count} whitelist email berhasil dihapus permanen.`;
+                        setSuperStatus(msg);
+                        showToast(msg, 'success');
+                      } catch (err: any) {
+                        showToast('Gagal menghapus whitelist: ' + (err?.message || err), 'error');
+                      } finally {
+                        setIsSuperProcessing(false);
+                      }
+                    }}
+                    disabled={isSuperProcessing}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold text-xs cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Hapus Semua ({branchAccounts.length})</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsAddBranchModalOpen(true)}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs cursor-pointer"
+                >
+                  <Plus className="w-4 h-4 text-amber-300" />
+                  <span>Atur Email Akun Unit</span>
+                </button>
+              </div>
             </div>
 
             <div className="border border-slate-200 rounded-xl overflow-hidden">
@@ -933,44 +972,80 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
-                    {branchAccounts.map((acc) => (
-                      <tr key={acc.id} className="hover:bg-slate-50/70">
-                        <td className="py-2.5 px-3">
-                          <p className="font-bold text-slate-800">{acc.organizationName}</p>
-                          <span className="text-[10px] text-slate-500 font-mono">{acc.organizationId}</span>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <p className="font-mono font-semibold text-slate-800">{acc.email}</p>
-                          <p className="text-[10px] text-slate-500">{acc.adminName} • {acc.role}</p>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              acc.status === 'approved'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : acc.status === 'pending_branch_approval'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-rose-100 text-rose-800'
-                            }`}
-                          >
-                            {acc.status === 'approved'
-                              ? 'Aktif'
-                              : acc.status === 'pending_branch_approval'
-                              ? 'Menunggu'
-                              : 'Ditolak'}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => setActiveOrgId(acc.organizationId)}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-[11px] font-bold cursor-pointer"
-                          >
-                            Tinjau Unit
-                          </button>
+                    {branchAccounts.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="py-8 text-center text-slate-500">
+                          Daftar whitelist email kosong (bersih dari data demo).
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      branchAccounts.map((acc) => (
+                        <tr key={acc.id} className="hover:bg-slate-50/70">
+                          <td className="py-2.5 px-3">
+                            <p className="font-bold text-slate-800">{acc.organizationName}</p>
+                            <span className="text-[10px] text-slate-500 font-mono">{acc.organizationId}</span>
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <p className="font-mono font-semibold text-slate-800">{acc.email}</p>
+                            <p className="text-[10px] text-slate-500">{acc.adminName} • {acc.role}</p>
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                acc.status === 'approved'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : acc.status === 'pending_branch_approval'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-rose-100 text-rose-800'
+                              }`}
+                            >
+                              {acc.status === 'approved'
+                                ? 'Aktif'
+                                : acc.status === 'pending_branch_approval'
+                                ? 'Menunggu'
+                                : 'Ditolak'}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setActiveOrgId(acc.organizationId)}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-[11px] font-bold cursor-pointer"
+                              >
+                                Tinjau Unit
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Hapus ${acc.email}`}
+                                onClick={async () => {
+                                  const ok = await confirmAction({
+                                    title: 'Hapus Email Whitelist?',
+                                    message: `Hapus permanen ${acc.email} dari ${acc.organizationName}?`,
+                                    confirmLabel: 'Hapus',
+                                    tone: 'danger',
+                                  });
+                                  if (!ok) return;
+                                  setIsSuperProcessing(true);
+                                  try {
+                                    await deleteBranchAccount(acc.id, adminEmail);
+                                    showToast(`Email ${acc.email} berhasil dihapus permanen.`, 'success');
+                                  } catch (err: any) {
+                                    showToast('Gagal menghapus email: ' + (err?.message || err), 'error');
+                                  } finally {
+                                    setIsSuperProcessing(false);
+                                  }
+                                }}
+                                disabled={isSuperProcessing}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>

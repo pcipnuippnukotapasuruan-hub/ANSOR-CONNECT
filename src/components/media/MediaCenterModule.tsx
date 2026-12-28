@@ -233,7 +233,7 @@ export const MediaCenterModule: React.FC<MediaCenterModuleProps> = ({ newsList, 
             <h1 className="text-xl font-bold text-slate-900">ANSOR KOTA PASURUAN MEDIA CENTER</h1>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Pusat informasi, dokumentasi foto kegiatan, kajian Aswaja, dan publikasi resmi PC, 4 PAC, dan 34 PR GP ANSOR Kota Pasuruan.
+            Pusat informasi, dokumentasi foto kegiatan, kajian Aswaja, dan publikasi resmi PC, 5 PAC, dan 34 PR GP ANSOR Kota Pasuruan.
           </p>
         </div>
 

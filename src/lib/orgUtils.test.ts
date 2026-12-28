@@ -31,22 +31,32 @@ import {
 } from './orgUtils';
 import { ROOT_ORG_ID as PASURUAN_ROOT } from '../data/organizationsData';
 
-test('Kota Pasuruan organization hierarchy has exactly 1 PC, 4 PAC, and 34 PR Kelurahan', () => {
+test('Kota Pasuruan organization hierarchy has exactly 1 PC, 5 PAC, and 34 PR Kelurahan', () => {
   const stats = getOrganizationHierarchyStats(INITIAL_ORGANIZATIONS);
   assert.equal(stats.pcCount, 1);
-  assert.equal(stats.pacCount, 4);
+  assert.equal(stats.pacCount, 5);
   assert.equal(stats.prCount, 34);
-  assert.equal(stats.totalOrganizations, 39);
-  assert.equal(DEFAULT_WILAYAH_LIST.length, 4);
+  assert.equal(stats.totalOrganizations, 40);
+  assert.equal(DEFAULT_WILAYAH_LIST.length, 5);
   assert.equal(KOTA_PASURUAN_KELURAHAN.length, 34);
 
   const byKec = Object.fromEntries(stats.kecamatanBreakdown.map((b) => [b.kecamatan, b.prCount]));
   assert.deepEqual(byKec, {
+    Bangilan: 0,
     'Bugul Kidul': 6,
     Gadingrejo: 8,
     Panggungrejo: 13,
     Purworejo: 7,
   });
+
+  const pacNames = INITIAL_ORGANIZATIONS.filter((o) => o.type === 'PAC').map((o) => o.name);
+  assert.deepEqual(pacNames, [
+    'PAC GP ANSOR Panggungrejo',
+    'PAC GP ANSOR Gadingrejo',
+    'PAC GP ANSOR Purworejo',
+    'PAC GP ANSOR Bugul Kidul',
+    'PAC GP ANSOR Bangilan',
+  ]);
 });
 
 test('getVisibleOrgIds and isRecordInOrgScope enforce PC -> PAC -> PR isolation', () => {

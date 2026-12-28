@@ -142,7 +142,6 @@ export async function seedInitialFirestoreData(): Promise<{ success: boolean; me
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await commitBatchedSets('branchAccounts', generateDefaultBranchAccounts(), 400);
 
       const syncNow = new Date().toISOString();
       await setDoc(
@@ -160,20 +159,38 @@ export async function seedInitialFirestoreData(): Promise<{ success: boolean; me
 
       return {
         success: true,
-        message: 'Struktur resmi PC GP ANSOR Kota Pasuruan, 4 PAC Kecamatan, dan 34 PR Kelurahan berhasil disinkronkan ke Cloud Firestore (tanpa data demo).',
+        message: 'Struktur resmi PC GP ANSOR Kota Pasuruan, 5 PAC, dan 34 PR Kelurahan berhasil disinkronkan ke Cloud Firestore (tanpa data demo atau whitelist palsu).',
       };
     }
 
-    // Ensure korwils exist if missing
-    const korwilSnap = await getDocs(collection(db, 'korwils'));
-    if (korwilSnap.empty) {
-      await commitBatchedSets('korwils', DEFAULT_WILAYAH_LIST, 400, {
+    // Safely add any newly introduced structural units (e.g. PAC Bangilan) without overwriting existing edits
+    const existingOrgIds = new Set(orgSnap.docs.map((d) => d.id));
+    const missingOrgs = INITIAL_ORGANIZATIONS.filter((o) => !existingOrgIds.has(o.id));
+    if (missingOrgs.length > 0) {
+      await commitBatchedSets('organizations', missingOrgs, 400, {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     }
 
-    return { success: true, message: 'Struktur organisasi Firestore sudah tersinkronisasi.' };
+    const korwilSnap = await getDocs(collection(db, 'korwils'));
+    const existingKorwilIds = new Set(korwilSnap.docs.map((d) => d.id));
+    const missingKorwils = DEFAULT_WILAYAH_LIST.filter((k) => !existingKorwilIds.has(k.id));
+    if (missingKorwils.length > 0) {
+      await commitBatchedSets('korwils', missingKorwils, 400, {
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    const addedCount = missingOrgs.length + missingKorwils.length;
+    return {
+      success: true,
+      message:
+        addedCount > 0
+          ? `Struktur Firestore diperbarui (${missingOrgs.length} unit & ${missingKorwils.length} wilayah baru ditambahkan: 1 PC, 5 PAC, 34 PR).`
+          : 'Struktur organisasi Firestore sudah tersinkronisasi (1 PC, 5 PAC, 34 PR).',
+    };
   } catch (error: any) {
     console.warn('Inisialisasi database Firestore dilewati atau gagal:', error?.message || error);
     return {
@@ -687,7 +704,8 @@ export async function recordAuditLog(log: Omit<AuditLog, 'id' | 'timestamp'>): P
 // ==========================================
 
 export async function purgeAllDemoData(
-  adminEmail: string
+  adminEmail: string,
+  options?: { includeBranchAccounts?: boolean }
 ): Promise<{ success: boolean; message: string; deletedCount: number }> {
   const collectionsToPurge = [
     'members',
@@ -701,6 +719,10 @@ export async function purgeAllDemoData(
     'news',
     'notifications',
   ];
+
+  if (options?.includeBranchAccounts) {
+    collectionsToPurge.push('branchAccounts');
+  }
 
   let totalDeleted = 0;
 
@@ -723,7 +745,7 @@ export async function purgeAllDemoData(
 
   const now = new Date().toISOString();
 
-  // Reset demo counters on organization units while preserving PC/PAC/PR hierarchy & leadership info
+  // Reset demo counters on organization units while preserving PC/PAC/PR hierarchy
   try {
     const orgsSnap = await getDocs(collection(db, 'organizations'));
     if (!orgsSnap.empty) {
@@ -770,12 +792,16 @@ export async function purgeAllDemoData(
     entityType: 'DATABASE',
     entityId: 'ALL_COLLECTIONS',
     organizationId: ROOT_ORG_ID,
-    details: `Super Admin mengosongkan ${totalDeleted} dokumen demo transaksional. Database siap untuk data riil Kota Pasuruan.`,
+    details: `Super Admin mengosongkan ${totalDeleted} dokumen demo${
+      options?.includeBranchAccounts ? ' termasuk seluruh whitelist email PAC/PR' : ''
+    }. Database siap untuk data riil Kota Pasuruan.`,
   });
 
   return {
     success: true,
-    message: `Seluruh data demo (${totalDeleted} dokumen) berhasil dihapus bersih. Struktur PC, 4 PAC, dan 34 PR tetap utuh.`,
+    message: options?.includeBranchAccounts
+      ? `Seluruh data demo dan whitelist email (${totalDeleted} dokumen) berhasil dihapus permanen. Struktur PC, 5 PAC, dan 34 PR tetap utuh.`
+      : `Seluruh data demo (${totalDeleted} dokumen) berhasil dihapus bersih. Struktur PC, 5 PAC, dan 34 PR tetap utuh.`,
     deletedCount: totalDeleted,
   };
 }
@@ -824,12 +850,12 @@ export async function resetToInitialDemoData(
       entityType: 'DATABASE',
       entityId: 'ALL_COLLECTIONS',
       organizationId: ROOT_ORG_ID,
-      details: `Super Admin memulihkan data awal PC GP ANSOR Kota Pasuruan (4 PAC & 34 PR).`,
+      details: `Super Admin memulihkan data awal PC GP ANSOR Kota Pasuruan (5 PAC & 34 PR).`,
     });
 
     return {
       success: true,
-      message: 'Data default berhasil dipulihkan untuk PC GP ANSOR Kota Pasuruan, 4 PAC, dan 34 PR Kelurahan.',
+      message: 'Data default berhasil dipulihkan untuk PC GP ANSOR Kota Pasuruan, 5 PAC, dan 34 PR Kelurahan.',
     };
   } catch (err: any) {
     handleFirestoreError(err, OperationType.WRITE, 'reset_demo');
@@ -928,22 +954,20 @@ export async function updateUserRequestData(
 // KELOLA AKUN & EMAIL PAC / PR DENGAN PERSETUJUAN
 // ==========================================
 
+export function isLegacyDemoBranchAccount(acc: Pick<BranchAccount, 'email' | 'requestedBy' | 'approvalNote'>): boolean {
+  const email = (acc.email || '').trim().toLowerCase();
+  const requestedBy = (acc.requestedBy || '').toLowerCase();
+  const approvalNote = (acc.approvalNote || '').toLowerCase();
+  return (
+    email.endsWith('@ansorkotapasuruan.or.id') ||
+    requestedBy.includes('sistem terpadu pc gp ansor') ||
+    approvalNote.includes('akun resmi bawaan')
+  );
+}
+
+// Always returns empty so fake placeholder accounts are never injected automatically
 export function generateDefaultBranchAccounts(): BranchAccount[] {
-  return INITIAL_ORGANIZATIONS.filter((o) => o.type === 'PAC' || o.type === 'PR').map((org) => ({
-    id: `acc-${org.id}`,
-    organizationId: org.id,
-    organizationName: org.name,
-    email: org.email.trim().toLowerCase(),
-    adminName: org.chairman || `Admin ${org.code}`,
-    phone: org.phone,
-    role: org.type === 'PAC' ? 'ADMIN_PAC' : 'ADMIN_PR',
-    status: 'approved',
-    requestedBy: 'Sistem Terpadu PC GP ANSOR Kota Pasuruan',
-    approvedBy: org.chairman,
-    approvalNote: `Akun resmi bawaan ${org.type}`,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  }));
+  return [];
 }
 
 export async function saveBranchAccount(account: BranchAccount, requesterEmail: string): Promise<void> {
@@ -1015,6 +1039,83 @@ export async function deleteBranchAccount(accountId: string, userEmail: string):
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `branchAccounts/${accountId}`);
+  }
+}
+
+export async function deleteBranchAccountsBatch(
+  accountIds: string[],
+  userEmail: string,
+  reasonLabel = 'Hapus massal whitelist email'
+): Promise<number> {
+  const uniqueIds = Array.from(new Set(accountIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return 0;
+
+  try {
+    const refs = uniqueIds.map((id) => ({ ref: doc(db, 'branchAccounts', id) }));
+    const deletedCount = await commitBatchedDeletes(refs, 400);
+
+    await recordAuditLog({
+      userId: auth.currentUser?.uid || 'super-admin',
+      userEmail,
+      action: 'BULK_DELETE_BRANCH_ACCOUNTS',
+      entityType: 'BRANCH_ACCOUNT',
+      entityId: 'BATCH',
+      organizationId: ROOT_ORG_ID,
+      details: `${reasonLabel}: ${deletedCount} email whitelist dihapus permanen.`,
+    });
+
+    return deletedCount;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, 'branchAccounts/batch');
+    return 0;
+  }
+}
+
+export async function deleteAllBranchAccounts(userEmail: string): Promise<number> {
+  let snap;
+  try {
+    snap = await getDocs(collection(db, 'branchAccounts'));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'branchAccounts');
+  }
+  if (!snap || snap.empty) return 0;
+
+  try {
+    const deletedCount = await commitBatchedDeletes(snap.docs, 400);
+    await recordAuditLog({
+      userId: auth.currentUser?.uid || 'super-admin',
+      userEmail,
+      action: 'DELETE_ALL_BRANCH_ACCOUNTS',
+      entityType: 'BRANCH_ACCOUNT',
+      entityId: 'ALL',
+      organizationId: ROOT_ORG_ID,
+      details: `Super Admin menghapus permanen seluruh ${deletedCount} email whitelist PAC & PR.`,
+    });
+    return deletedCount;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, 'branchAccounts');
+    return 0;
+  }
+}
+
+export async function deleteUserRecord(
+  userId: string,
+  targetEmail: string,
+  adminEmail: string
+): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'users', userId));
+    await recordAuditLog({
+      userId: auth.currentUser?.uid || 'super-admin',
+      userEmail: adminEmail,
+      action: 'DELETE_USER_RECORD',
+      entityType: 'USER',
+      entityId: userId,
+      organizationId: ROOT_ORG_ID,
+      details: `Super Admin menghapus permanen data akun pengguna ${targetEmail} (${userId}).`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `users/${userId}`);
   }
 }
 

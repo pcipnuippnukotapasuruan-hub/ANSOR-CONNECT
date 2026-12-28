@@ -457,7 +457,7 @@ export const TalentConnectModule: React.FC<TalentConnectModuleProps> = ({
             </h1>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Pemetaan potensi kader GP ANSOR Kota Pasuruan (PC, 4 PAC &amp; 34 PR) serta pencocokan cerdas dengan peluang kerja, magang, UMKM, dan beasiswa.
+            Pemetaan potensi kader GP ANSOR Kota Pasuruan (PC, 5 PAC &amp; 34 PR) serta pencocokan cerdas dengan peluang kerja, magang, UMKM, dan beasiswa.
           </p>
         </div>
 

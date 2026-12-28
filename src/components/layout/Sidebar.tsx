@@ -85,7 +85,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'settings',
       label: 'Pengaturan & Wilayah',
       icon: Settings,
-      badge: '4 PAC / 34 PR',
+      badge: '5 PAC / 34 PR',
       badgeColor: 'bg-slate-100 text-slate-600',
     },
   ];
@@ -140,7 +140,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="px-5 py-2.5 bg-emerald-900/40 border-b border-emerald-800/40 flex items-center justify-between text-[11px] text-emerald-100">
           <span className="font-medium truncate">Kota Pasuruan</span>
           <span className="bg-amber-400/20 text-amber-300 px-2 py-0.5 rounded text-[10px] font-bold border border-amber-400/30 whitespace-nowrap shrink-0 tabular-nums">
-            4 PAC · 34 PR
+            5 PAC · 34 PR
           </span>
         </div>
 
@@ -236,7 +236,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           : 'bg-amber-400/20 text-amber-300'
                       }`}
                     >
-                      38 Unit
+                      39 Unit
                     </span>
                   )}
                   {currentModule === 'superadmin' && (
@@ -253,7 +253,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="text-[11px] leading-tight">
             <p className="text-emerald-200 font-semibold">Sinkronisasi Cloud Aktif</p>
             <p className="text-[10px] text-emerald-400/80 mt-0.5">
-              1 PC · 4 PAC Kecamatan · 34 PR Kelurahan
+              1 PC · 5 PAC · 34 PR Kelurahan
             </p>
           </div>
         </div>

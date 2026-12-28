@@ -287,7 +287,7 @@ export const AlumniModule: React.FC<AlumniModuleProps> = ({ alumni, onRefresh })
         <div className="bg-white p-4 rounded-xl border border-slate-200 flex items-center justify-between">
           <div>
             <p className="text-xs text-slate-500 font-medium">Jangkauan Wilayah</p>
-            <p className="text-xl font-bold text-blue-700 mt-0.5">4 PAC • 34 Kelurahan</p>
+            <p className="text-xl font-bold text-blue-700 mt-0.5">5 PAC • 34 Kelurahan</p>
           </div>
           <div className="p-2.5 rounded-lg bg-blue-50 text-blue-700">
             <Briefcase className="w-5 h-5" />

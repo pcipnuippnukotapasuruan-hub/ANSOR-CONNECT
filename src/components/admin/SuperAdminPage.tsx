@@ -28,12 +28,17 @@ import {
   Download,
   Upload,
   FileJson,
+  Edit3,
 } from 'lucide-react';
 import {
   purgeAllDemoData,
   saveBranchAccount,
   updateBranchAccountApproval,
   deleteBranchAccount,
+  deleteBranchAccountsBatch,
+  deleteAllBranchAccounts,
+  isLegacyDemoBranchAccount,
+  deleteUserRecord,
 } from '../../lib/dataService.ts';
 import {
   exportFullWebsiteData,
@@ -75,6 +80,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
   >('user_approvals');
 
   const [purgeSafetyPhrase, setPurgeSafetyPhrase] = useState('');
+  const [purgeIncludeWhitelist, setPurgeIncludeWhitelist] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -87,6 +93,8 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
 
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState<string>('all');
+  const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
+  const [editingAccount, setEditingAccount] = useState<BranchAccount | null>(null);
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [selectedOrgForAccount, setSelectedOrgForAccount] = useState<string>('pac-panggungrejo');
   const [accountEmail, setAccountEmail] = useState('');
@@ -96,6 +104,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
   const [accountNote, setAccountNote] = useState('');
   const [requireBranchConsent, setRequireBranchConsent] = useState(true);
 
+  const [userSearchTerm, setUserSearchTerm] = useState('');
   const [userToApprove, setUserToApprove] = useState<UserProfile | null>(null);
   const [assignOrgId, setAssignOrgId] = useState<string>('pac-panggungrejo');
   const [assignRole, setAssignRole] = useState<UserRole>('ADMIN_PAC');
@@ -120,7 +129,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
         </div>
         <h2 className="text-xl font-black text-slate-900">Akses Terbatas: Khusus Super Admin</h2>
         <p className="text-sm text-slate-600">
-          Halaman ini dikhususkan bagi Administrator Tertinggi PC GP ANSOR Kota Pasuruan untuk mengelola otorisasi akun 4 PAC Kecamatan, 34 Pimpinan Ranting Kelurahan, dan pemeliharaan sistem.
+          Halaman ini dikhususkan bagi Administrator Tertinggi PC GP ANSOR Kota Pasuruan untuk mengelola otorisasi akun {hierarchyStats.pacCount} PAC, {hierarchyStats.prCount} Pimpinan Ranting Kelurahan, dan pemeliharaan sistem.
         </p>
       </div>
     );
@@ -136,8 +145,9 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
 
     const confirmed = await confirmAction({
       title: 'Hapus Seluruh Data Demo?',
-      message:
-        'Seluruh data kader simulasi, surat demo, program kerja, talenta, dan berita demo akan dihapus permanen. Struktur PC, 4 PAC, dan 34 PR tetap utuh.',
+      message: purgeIncludeWhitelist
+        ? `Seluruh data kader simulasi, surat demo, program kerja, talenta, berita demo, DAN seluruh whitelist email PAC/PR akan dihapus permanen. Struktur PC, ${hierarchyStats.pacCount} PAC, dan ${hierarchyStats.prCount} PR tetap utuh.`
+        : `Seluruh data kader simulasi, surat demo, program kerja, talenta, dan berita demo akan dihapus permanen. Struktur PC, ${hierarchyStats.pacCount} PAC, dan ${hierarchyStats.prCount} PR tetap utuh.`,
       confirmLabel: 'Hapus Permanen',
       tone: 'danger',
     });
@@ -146,10 +156,13 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
     setIsProcessing(true);
     setStatusMessage(null);
     try {
-      const res = await purgeAllDemoData(adminEmail);
+      const res = await purgeAllDemoData(adminEmail, {
+        includeBranchAccounts: purgeIncludeWhitelist,
+      });
       if (res.success) {
         setStatusMessage({ type: 'success', text: res.message });
         setPurgeSafetyPhrase('');
+        setSelectedAccountIds([]);
         showToast(res.message, 'success');
       } else {
         setStatusMessage({ type: 'error', text: res.message });
@@ -288,6 +301,52 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
     }
   };
 
+  const handleDeleteUserRecord = async (user: UserProfile) => {
+    const confirmed = await confirmAction({
+      title: 'Hapus Permanen Data Akun?',
+      message: `Data profil pengguna ${user.email} akan dihapus permanen dari database. Jika ia login lagi, statusnya akan kembali menjadi Menunggu Verifikasi. Lanjutkan?`,
+      confirmLabel: 'Hapus Permanen',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+
+    setIsProcessing(true);
+    try {
+      await deleteUserRecord(user.uid, user.email, adminEmail);
+      const msg = `Data akun ${user.email} berhasil dihapus permanen.`;
+      setStatusMessage({ type: 'success', text: msg });
+      showToast(msg, 'success');
+    } catch (err: any) {
+      showToast('Gagal menghapus data akun: ' + (err?.message || err), 'error');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const openAddAccountModal = () => {
+    setEditingAccount(null);
+    setSelectedOrgForAccount(pacOrgs[0]?.id || 'pac-panggungrejo');
+    setAccountEmail('');
+    setAccountAdminName('');
+    setAccountPhone('');
+    setAccountRole('ADMIN_PAC');
+    setAccountNote('');
+    setRequireBranchConsent(false);
+    setIsAccountModalOpen(true);
+  };
+
+  const openEditAccountModal = (acc: BranchAccount) => {
+    setEditingAccount(acc);
+    setSelectedOrgForAccount(acc.organizationId);
+    setAccountEmail(acc.email);
+    setAccountAdminName(acc.adminName);
+    setAccountPhone(acc.phone || '');
+    setAccountRole(acc.role);
+    setAccountNote(acc.approvalNote || '');
+    setRequireBranchConsent(acc.status === 'pending_branch_approval');
+    setIsAccountModalOpen(true);
+  };
+
   const handleSaveAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!accountEmail.trim() || !accountAdminName.trim()) {
@@ -300,8 +359,8 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
 
     setIsProcessing(true);
     try {
-      const newAccount: BranchAccount = {
-        id: `acc-${selectedOrgForAccount}-${Date.now().toString().slice(-4)}`,
+      const targetAccount: BranchAccount = {
+        id: editingAccount?.id || `acc-${selectedOrgForAccount}-${Date.now().toString().slice(-4)}`,
         organizationId: org.id,
         organizationName: org.name,
         email: accountEmail.trim().toLowerCase(),
@@ -309,24 +368,27 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
         phone: accountPhone.trim(),
         role: accountRole,
         status: requireBranchConsent ? 'pending_branch_approval' : 'approved',
-        requestedBy: `Super Admin PC (${currentUser?.displayName || 'Admin PC'})`,
+        requestedBy: editingAccount?.requestedBy || `Super Admin PC (${currentUser?.displayName || 'Admin PC'})`,
         approvedBy: requireBranchConsent ? undefined : 'Super Admin PC (Otorisasi Langsung)',
         approvalNote:
           accountNote.trim() ||
           (requireBranchConsent
             ? 'Diajukan Super Admin PC untuk persetujuan unit PAC/Ranting'
             : 'Disetujui langsung oleh Super Admin PC'),
-        createdAt: new Date().toISOString(),
+        createdAt: editingAccount?.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
 
-      await saveBranchAccount(newAccount, adminEmail);
+      await saveBranchAccount(targetAccount, adminEmail);
       setIsAccountModalOpen(false);
+      setEditingAccount(null);
       setAccountEmail('');
       setAccountAdminName('');
       setAccountPhone('');
       setAccountNote('');
-      const msg = requireBranchConsent
+      const msg = editingAccount
+        ? `Whitelist email ${org.name} berhasil diperbarui.`
+        : requireBranchConsent
         ? `Akun ${org.name} diajukan! Permintaan persetujuan dikirim ke unit terkait.`
         : `Akun ${org.name} berhasil diaktifkan langsung oleh Super Admin PC.`;
       setStatusMessage({ type: 'success', text: msg });
@@ -391,11 +453,99 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
     try {
       setIsProcessing(true);
       await deleteBranchAccount(acc.id, adminEmail);
-      const msg = `Akses email ${acc.email} berhasil dihapus dari ${acc.organizationName}.`;
+      setSelectedAccountIds((prev) => prev.filter((id) => id !== acc.id));
+      const msg = `Akses email ${acc.email} berhasil dihapus permanen dari ${acc.organizationName}.`;
       setStatusMessage({ type: 'success', text: msg });
       showToast(msg, 'success');
     } catch (err: any) {
       showToast('Gagal menghapus akun: ' + (err?.message || err), 'error');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const legacyDemoAccounts = branchAccounts.filter((acc) => isLegacyDemoBranchAccount(acc));
+
+  const handleDeleteSelectedAccounts = async () => {
+    if (selectedAccountIds.length === 0) return;
+    const confirmed = await confirmAction({
+      title: `Hapus ${selectedAccountIds.length} Email Whitelist Terpilih?`,
+      message: `${selectedAccountIds.length} email yang dicentang akan dihapus permanen dari Cloud Firestore dan tidak akan muncul kembali.`,
+      confirmLabel: 'Hapus Terpilih',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+
+    try {
+      setIsProcessing(true);
+      const count = await deleteBranchAccountsBatch(
+        selectedAccountIds,
+        adminEmail,
+        'Hapus pilihan whitelist email PAC/PR'
+      );
+      setSelectedAccountIds([]);
+      const msg = `${count} email whitelist berhasil dihapus permanen.`;
+      setStatusMessage({ type: 'success', text: msg });
+      showToast(msg, 'success');
+    } catch (err: any) {
+      showToast('Gagal menghapus whitelist terpilih: ' + (err?.message || err), 'error');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleDeleteAllDemoAccounts = async () => {
+    if (legacyDemoAccounts.length === 0) {
+      showToast('Tidak ada email demo bawaan yang tersisa.', 'info');
+      return;
+    }
+    const confirmed = await confirmAction({
+      title: `Hapus ${legacyDemoAccounts.length} Email Demo?`,
+      message:
+        'Semua email bawaan / demo (@ansorkotapasuruan.or.id) akan dihapus permanen dari database dan tidak akan muncul kembali saat halaman dimuat ulang.',
+      confirmLabel: 'Hapus Semua Demo',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+
+    try {
+      setIsProcessing(true);
+      const count = await deleteBranchAccountsBatch(
+        legacyDemoAccounts.map((a) => a.id),
+        adminEmail,
+        'Pembersihan email whitelist demo bawaan'
+      );
+      setSelectedAccountIds([]);
+      const msg = `${count} email whitelist demo berhasil dihapus permanen.`;
+      setStatusMessage({ type: 'success', text: msg });
+      showToast(msg, 'success');
+    } catch (err: any) {
+      showToast('Gagal menghapus email demo: ' + (err?.message || err), 'error');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleDeleteAllAccounts = async () => {
+    if (branchAccounts.length === 0) return;
+    const confirmed = await confirmAction({
+      title: `Hapus SEMUA (${branchAccounts.length}) Whitelist Email?`,
+      message:
+        'Seluruh daftar email PAC & PR akan dikosongkan permanen dari Cloud Firestore. Data tidak akan kembali otomatis setelah refresh.',
+      confirmLabel: 'Kosongkan Whitelist',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+
+    try {
+      setIsProcessing(true);
+      const count = await deleteAllBranchAccounts(adminEmail);
+      setSelectedAccountIds([]);
+      const msg = `Seluruh ${count} email whitelist berhasil dihapus permanen dari Firestore.`;
+      setStatusMessage({ type: 'success', text: msg });
+      showToast(msg, 'success');
+    } catch (err: any) {
+      showToast('Gagal mengosongkan whitelist: ' + (err?.message || err), 'error');
     } finally {
       setIsProcessing(false);
     }
@@ -415,6 +565,26 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
     return true;
   });
 
+  const allFilteredSelected =
+    filteredAccounts.length > 0 &&
+    filteredAccounts.every((acc) => selectedAccountIds.includes(acc.id));
+
+  const toggleSelectAllFiltered = () => {
+    if (allFilteredSelected) {
+      const filteredIds = new Set(filteredAccounts.map((a) => a.id));
+      setSelectedAccountIds((prev) => prev.filter((id) => !filteredIds.has(id)));
+    } else {
+      const merged = new Set([...selectedAccountIds, ...filteredAccounts.map((a) => a.id)]);
+      setSelectedAccountIds(Array.from(merged));
+    }
+  };
+
+  const toggleSelectAccount = (id: string) => {
+    setSelectedAccountIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
   const filteredUnits = allOrganizations.filter((org) => {
     if (unitLevelFilter !== 'ALL' && org.type !== unitLevelFilter) return false;
     if (unitSearch.trim()) {
@@ -426,6 +596,17 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
       );
     }
     return true;
+  });
+
+  const filteredNonPendingUsers = allUsers.filter((u) => {
+    if (u.status === 'pending_approval') return false;
+    if (!userSearchTerm.trim()) return true;
+    const q = userSearchTerm.toLowerCase();
+    return (
+      (u.displayName || '').toLowerCase().includes(q) ||
+      (u.email || '').toLowerCase().includes(q) ||
+      (u.organizationName || '').toLowerCase().includes(q)
+    );
   });
 
   const approvedAccountsCount = branchAccounts.filter((a) => a.status === 'approved').length;
@@ -537,7 +718,9 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
           <p className="text-2xl font-black text-slate-900 tabular-nums">
             {hierarchyStats.pacCount} PAC · {hierarchyStats.prCount} PR
           </p>
-          <p className="text-xs text-slate-500 mt-0.5">4 Kecamatan · 34 Kelurahan</p>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {hierarchyStats.pacCount} Wilayah PAC · {hierarchyStats.prCount} Kelurahan
+          </p>
         </button>
 
         <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
@@ -785,12 +968,23 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
               )}
             </div>
 
-            {/* Active Users Table */}
+            {/* Registered Users Table */}
             <div className="pt-6 border-t border-slate-200 space-y-4">
-              <h4 className="font-extrabold text-slate-900 text-base">
-                Daftar Akun Pengguna Aktif (
-                {allUsers.filter((u) => u.status === 'approved' || u.status === 'active').length})
-              </h4>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <h4 className="font-extrabold text-slate-900 text-base">
+                  Daftar Akun Pengguna Terdaftar ({filteredNonPendingUsers.length})
+                </h4>
+                <div className="relative w-full sm:w-72">
+                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Cari nama, email, atau unit..."
+                    value={userSearchTerm}
+                    onChange={(e) => setUserSearchTerm(e.target.value)}
+                    className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  />
+                </div>
+              </div>
 
               <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
                 <div className="overflow-x-auto">
@@ -800,15 +994,21 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
                         <th className="py-3 px-4">Nama Pengguna</th>
                         <th className="py-3 px-4">Email Google</th>
                         <th className="py-3 px-4">Penugasan Unit</th>
-                        <th className="py-3 px-4">Peran</th>
+                        <th className="py-3 px-4">Status / Peran</th>
                         <th className="py-3 px-4 text-right">Aksi</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 bg-white">
-                      {allUsers
-                        .filter((u) => u.status === 'approved' || u.status === 'active')
-                        .map((user) => {
+                      {filteredNonPendingUsers.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="py-10 text-center text-slate-500 text-xs">
+                            Tidak ada pengguna yang sesuai pencarian.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredNonPendingUsers.map((user) => {
                           const isProtectedSuper = SUPER_ADMIN_EMAILS.includes((user.email || '').toLowerCase());
+                          const isRejected = user.status === 'rejected';
                           return (
                             <tr key={user.uid} className="hover:bg-slate-50/80 transition-colors">
                               <td className="py-3.5 px-4 font-bold text-slate-900">
@@ -822,24 +1022,46 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
                               <td className="py-3.5 px-4 font-mono text-slate-700">{user.email}</td>
                               <td className="py-3.5 px-4 text-slate-800 font-semibold">{user.organizationName}</td>
                               <td className="py-3.5 px-4">
-                                <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-100 text-emerald-900 border border-emerald-200">
-                                  {formatRoleLabel(user.role)}
-                                </span>
+                                {isRejected ? (
+                                  <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                                    Ditolak
+                                  </span>
+                                ) : (
+                                  <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-100 text-emerald-900 border border-emerald-200">
+                                    {formatRoleLabel(user.role)}
+                                  </span>
+                                )}
                               </td>
                               <td className="py-3.5 px-4 text-right">
                                 {!isProtectedSuper && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRejectUser(user)}
-                                    className="text-xs text-rose-600 hover:text-rose-800 font-bold hover:underline cursor-pointer"
-                                  >
-                                    Cabut Akses
-                                  </button>
+                                  <div className="flex items-center justify-end gap-2">
+                                    {!isRejected && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRejectUser(user)}
+                                        disabled={isProcessing}
+                                        className="text-xs text-amber-700 hover:text-amber-900 font-bold hover:underline cursor-pointer"
+                                      >
+                                        Cabut Akses
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      aria-label={`Hapus permanen ${user.email}`}
+                                      onClick={() => handleDeleteUserRecord(user)}
+                                      disabled={isProcessing}
+                                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                      title="Hapus permanen akun dari database"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  </div>
                                 )}
                               </td>
                             </tr>
                           );
-                        })}
+                        })
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -887,7 +1109,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
 
                 <button
                   type="button"
-                  onClick={() => setIsAccountModalOpen(true)}
+                  onClick={openAddAccountModal}
                   className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs sm:text-sm shadow-sm transition-all cursor-pointer"
                 >
                   <Plus className="w-4 h-4 text-amber-300 stroke-[3]" />
@@ -896,10 +1118,67 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
               </div>
             </div>
 
+            {/* Bulk Actions Bar */}
+            {branchAccounts.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 text-white px-4 py-3 rounded-2xl">
+                <div className="text-xs font-semibold flex flex-wrap items-center gap-2">
+                  <span>
+                    Total Whitelist: <strong className="text-amber-300 tabular-nums">{branchAccounts.length}</strong> email
+                  </span>
+                  {selectedAccountIds.length > 0 && (
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-700 text-white font-bold tabular-nums">
+                      {selectedAccountIds.length} dipilih
+                    </span>
+                  )}
+                  {legacyDemoAccounts.length > 0 && (
+                    <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-400/40 font-bold tabular-nums">
+                      Terdeteksi {legacyDemoAccounts.length} email demo
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {selectedAccountIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleDeleteSelectedAccounts}
+                      disabled={isProcessing}
+                      className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Hapus Terpilih ({selectedAccountIds.length})</span>
+                    </button>
+                  )}
+
+                  {legacyDemoAccounts.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleDeleteAllDemoAccounts}
+                      disabled={isProcessing}
+                      className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-emerald-950 text-xs font-black cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Hapus Email Demo ({legacyDemoAccounts.length})</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleDeleteAllAccounts}
+                    disabled={isProcessing}
+                    className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-900/90 hover:bg-rose-700 border border-rose-500/50 disabled:opacity-50 text-rose-100 text-xs font-bold cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Hapus Semua Whitelist</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 flex items-start gap-3">
               <Info className="w-5 h-5 text-emerald-800 shrink-0 mt-0.5" />
               <div className="text-xs sm:text-sm text-emerald-950 leading-relaxed">
-                <span className="font-bold">Isolasi Data Antar-Pimpinan:</span> Setiap PAC Kecamatan memantau ranting di kecamatannya, sedangkan PR Kelurahan hanya mengelola kelurahannya sendiri. Email pada daftar ini terverifikasi otomatis saat login Google.
+                <span className="font-bold">Daftar Whitelist Riil:</span> Tidak ada email dummy/demo yang otomatis diisi kembali. Setelah dihapus, email langsung hilang permanen dari Cloud Firestore.
               </div>
             </div>
 
@@ -908,110 +1187,159 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
                 <table className="w-full text-left border-collapse">
                   <thead className="bg-slate-100 border-b border-slate-200 font-bold uppercase tracking-wider text-[11px] sm:text-xs text-slate-700">
                     <tr>
-                      <th className="py-3.5 px-5">Pimpinan (PC / PAC / PR)</th>
-                      <th className="py-3.5 px-5">Email Google Resmi</th>
-                      <th className="py-3.5 px-5">Pengurus / Kontak</th>
-                      <th className="py-3.5 px-5">Status Otorisasi</th>
-                      <th className="py-3.5 px-5 text-right">Aksi</th>
+                      <th className="py-3.5 px-4 w-10">
+                        <input
+                          type="checkbox"
+                          aria-label="Pilih semua email whitelist yang ditampilkan"
+                          checked={allFilteredSelected}
+                          onChange={toggleSelectAllFiltered}
+                          disabled={filteredAccounts.length === 0}
+                          className="w-4 h-4 rounded accent-emerald-800 cursor-pointer"
+                        />
+                      </th>
+                      <th className="py-3.5 px-4">Pimpinan (PC / PAC / PR)</th>
+                      <th className="py-3.5 px-4">Email Google Resmi</th>
+                      <th className="py-3.5 px-4">Pengurus / Kontak</th>
+                      <th className="py-3.5 px-4">Status Otorisasi</th>
+                      <th className="py-3.5 px-4 text-right">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white text-xs sm:text-sm">
                     {filteredAccounts.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="py-12 text-center text-slate-500">
-                          <p className="font-bold text-sm text-slate-700">Tidak ada akun unit yang sesuai filter.</p>
+                        <td colSpan={6} className="py-14 text-center text-slate-500">
+                          <CheckCircle2 className="w-9 h-9 text-emerald-600 mx-auto mb-2" />
+                          <p className="font-bold text-sm text-slate-800">
+                            {branchAccounts.length === 0
+                              ? 'Daftar whitelist email kosong (bersih dari data demo).'
+                              : 'Tidak ada akun unit yang sesuai filter.'}
+                          </p>
                           <p className="text-xs text-slate-400 mt-1">
-                            Klik &ldquo;Daftarkan Email Unit Baru&rdquo; untuk menambah hak akses PAC atau PR.
+                            Klik &ldquo;Daftarkan Email Unit Baru&rdquo; untuk menambahkan email Google resmi pengurus PAC atau PR.
                           </p>
                         </td>
                       </tr>
                     ) : (
-                      filteredAccounts.map((acc) => (
-                        <tr key={acc.id} className="hover:bg-slate-50/80 transition-colors">
-                          <td className="py-4 px-5">
-                            <div className="font-extrabold text-slate-900 text-sm">{acc.organizationName}</div>
-                            <div className="flex items-center gap-1.5 mt-0.5">
-                              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-mono text-[10px] font-bold">
-                                {acc.organizationId}
-                              </span>
-                              <span className="text-[11px] text-slate-400">• Kota Pasuruan</span>
-                            </div>
-                          </td>
-
-                          <td className="py-4 px-5">
-                            <div className="flex items-center gap-2">
-                              <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
-                                <Mail className="w-4 h-4" />
+                      filteredAccounts.map((acc) => {
+                        const isDemo = isLegacyDemoBranchAccount(acc);
+                        const isSelected = selectedAccountIds.includes(acc.id);
+                        return (
+                          <tr
+                            key={acc.id}
+                            className={`transition-colors ${
+                              isSelected ? 'bg-emerald-50/70' : 'hover:bg-slate-50/80'
+                            }`}
+                          >
+                            <td className="py-4 px-4">
+                              <input
+                                type="checkbox"
+                                aria-label={`Pilih ${acc.email}`}
+                                checked={isSelected}
+                                onChange={() => toggleSelectAccount(acc.id)}
+                                className="w-4 h-4 rounded accent-emerald-800 cursor-pointer"
+                              />
+                            </td>
+                            <td className="py-4 px-4">
+                              <div className="font-extrabold text-slate-900 text-sm">{acc.organizationName}</div>
+                              <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-mono text-[10px] font-bold">
+                                  {acc.organizationId}
+                                </span>
+                                {isDemo && (
+                                  <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-black">
+                                    EMAIL DEMO
+                                  </span>
+                                )}
                               </div>
-                              <span className="font-bold font-mono text-slate-800 text-xs sm:text-sm select-all">
-                                {acc.email}
-                              </span>
-                            </div>
-                            <span className="inline-block mt-1 text-[11px] font-semibold text-slate-500">
-                              {formatRoleLabel(acc.role)}
-                            </span>
-                          </td>
+                            </td>
 
-                          <td className="py-4 px-5">
-                            <div className="font-bold text-slate-900">{acc.adminName}</div>
-                            {acc.phone ? (
-                              <div className="flex items-center gap-1 text-slate-500 text-xs mt-0.5">
-                                <Phone className="w-3.5 h-3.5 text-slate-400" />
-                                <span>{acc.phone}</span>
+                            <td className="py-4 px-4">
+                              <div className="flex items-center gap-2">
+                                <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
+                                  <Mail className="w-4 h-4" />
+                                </div>
+                                <span className="font-bold font-mono text-slate-800 text-xs sm:text-sm select-all">
+                                  {acc.email}
+                                </span>
                               </div>
-                            ) : (
-                              <span className="text-slate-400 text-xs italic">-</span>
-                            )}
-                          </td>
-
-                          <td className="py-4 px-5">
-                            {acc.status === 'approved' && (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-black bg-emerald-100 text-emerald-900 border border-emerald-300">
-                                <Check className="w-3.5 h-3.5 text-emerald-700 stroke-[3]" />
-                                <span>Aktif</span>
+                              <span className="inline-block mt-1 text-[11px] font-semibold text-slate-500">
+                                {formatRoleLabel(acc.role)}
                               </span>
-                            )}
-                            {acc.status === 'pending_branch_approval' && (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-black bg-amber-100 text-amber-900 border border-amber-300">
-                                <Clock className="w-3.5 h-3.5 text-amber-700 stroke-[2.5]" />
-                                <span>Menunggu Unit</span>
-                              </span>
-                            )}
-                            {acc.status === 'rejected' && (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-black bg-rose-100 text-rose-900 border border-rose-300">
-                                <X className="w-3.5 h-3.5 text-rose-700 stroke-[3]" />
-                                <span>Ditolak</span>
-                              </span>
-                            )}
-                          </td>
+                            </td>
 
-                          <td className="py-4 px-5 text-right">
-                            <div className="flex items-center justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setActiveOrgId(acc.organizationId);
-                                  if (onNavigateToDashboard) onNavigateToDashboard();
-                                  showToast(`Beralih meninjau dashboard ${acc.organizationName}`, 'info');
-                                }}
-                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-bold transition-all border border-emerald-200 cursor-pointer"
-                              >
-                                <Eye className="w-3.5 h-3.5 text-emerald-700" />
-                                <span>Tinjau</span>
-                              </button>
+                            <td className="py-4 px-4">
+                              <div className="font-bold text-slate-900">{acc.adminName}</div>
+                              {acc.phone ? (
+                                <div className="flex items-center gap-1 text-slate-500 text-xs mt-0.5">
+                                  <Phone className="w-3.5 h-3.5 text-slate-400" />
+                                  <span>{acc.phone}</span>
+                                </div>
+                              ) : (
+                                <span className="text-slate-400 text-xs italic">-</span>
+                              )}
+                            </td>
 
-                              <button
-                                type="button"
-                                aria-label={`Hapus izin email ${acc.email}`}
-                                onClick={() => handleDeleteAccount(acc)}
-                                className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors border border-transparent hover:border-rose-200 cursor-pointer"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))
+                            <td className="py-4 px-4">
+                              {acc.status === 'approved' && (
+                                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-black bg-emerald-100 text-emerald-900 border border-emerald-300">
+                                  <Check className="w-3.5 h-3.5 text-emerald-700 stroke-[3]" />
+                                  <span>Aktif</span>
+                                </span>
+                              )}
+                              {acc.status === 'pending_branch_approval' && (
+                                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-black bg-amber-100 text-amber-900 border border-amber-300">
+                                  <Clock className="w-3.5 h-3.5 text-amber-700 stroke-[2.5]" />
+                                  <span>Menunggu Unit</span>
+                                </span>
+                              )}
+                              {acc.status === 'rejected' && (
+                                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-black bg-rose-100 text-rose-900 border border-rose-300">
+                                  <X className="w-3.5 h-3.5 text-rose-700 stroke-[3]" />
+                                  <span>Ditolak</span>
+                                </span>
+                              )}
+                            </td>
+
+                            <td className="py-4 px-4 text-right">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveOrgId(acc.organizationId);
+                                    if (onNavigateToDashboard) onNavigateToDashboard();
+                                    showToast(`Beralih meninjau dashboard ${acc.organizationName}`, 'info');
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-bold transition-all border border-emerald-200 cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5 text-emerald-700" />
+                                  <span>Tinjau</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  aria-label={`Ubah email ${acc.email}`}
+                                  onClick={() => openEditAccountModal(acc)}
+                                  className="p-2 rounded-xl text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer"
+                                  title="Ubah email / pengurus"
+                                >
+                                  <Edit3 className="w-4 h-4" />
+                                </button>
+
+                                <button
+                                  type="button"
+                                  aria-label={`Hapus izin email ${acc.email}`}
+                                  onClick={() => handleDeleteAccount(acc)}
+                                  disabled={isProcessing}
+                                  className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors border border-transparent hover:border-rose-200 cursor-pointer"
+                                  title="Hapus permanen"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -1231,7 +1559,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
                   Pusat Cadangan Penuh &amp; Pemulihan Seluruh Data Website (JSON)
                 </h3>
                 <p className="text-emerald-800/90 leading-relaxed">
-                  Unduh salinan lengkap database ANSOR CONNECT (PC Kota Pasuruan, 4 PAC Kecamatan, 34 PR Kelurahan, kader, surat, program kerja, talenta, dan berita) dalam format <strong>JSON</strong> atau pulihkan kembali secara aman.
+                  Unduh salinan lengkap database ANSOR CONNECT (PC Kota Pasuruan, {hierarchyStats.pacCount} PAC, {hierarchyStats.prCount} PR Kelurahan, kader, surat, program kerja, talenta, dan berita) dalam format <strong>JSON</strong> atau pulihkan kembali secara aman.
                 </p>
               </div>
             </div>
@@ -1248,7 +1576,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
                         Ekspor Seluruh Data Website
                       </h4>
                       <span className="text-xs text-emerald-700 font-bold uppercase tracking-wider">
-                        Cadangan Lengkap JSON (PC · 4 PAC · 34 PR)
+                        Cadangan Lengkap JSON (PC · {hierarchyStats.pacCount} PAC · {hierarchyStats.prCount} PR)
                       </span>
                     </div>
                   </div>
@@ -1263,7 +1591,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
                       <span>Cakupan Koleksi Cadangan:</span>
                     </p>
                     <div className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-600">
-                      <div>✓ Struktur PC, 4 PAC &amp; 34 PR</div>
+                      <div>✓ Struktur PC, {hierarchyStats.pacCount} PAC &amp; {hierarchyStats.prCount} PR</div>
                       <div>✓ Seluruh Data Kader &amp; Banser</div>
                       <div>✓ Direktori Alumni GP Ansor</div>
                       <div>✓ Arsip Surat &amp; Disposisi</div>
@@ -1438,12 +1766,24 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
                     Pembersihan Data Simulasi Transaksional
                   </h4>
                   <p className="text-xs text-slate-600">
-                    Menghapus kader simulasi, surat demo, program dan berita demo agar siap diisi data riil Kota Pasuruan. Struktur PC, 4 PAC, 34 PR, dan akun unit tetap utuh.
+                    Menghapus kader simulasi, surat demo, program dan berita demo agar siap diisi data riil Kota Pasuruan. Struktur PC, {hierarchyStats.pacCount} PAC, dan {hierarchyStats.prCount} PR tetap utuh.
                   </p>
                 </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
+              <label className="flex items-center gap-2.5 text-xs font-semibold text-rose-900 bg-white border border-rose-200 rounded-xl px-3.5 py-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={purgeIncludeWhitelist}
+                  onChange={(e) => setPurgeIncludeWhitelist(e.target.checked)}
+                  className="w-4 h-4 rounded accent-rose-600 cursor-pointer"
+                />
+                <span>
+                  Sekaligus hapus permanen seluruh whitelist email PAC &amp; PR ({branchAccounts.length} email)
+                </span>
+              </label>
+
+              <div className="flex flex-col sm:flex-row items-center gap-3 pt-1">
                 <input
                   type="text"
                   aria-label="Frase konfirmasi hapus data demo"
@@ -1595,17 +1935,22 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
                 </div>
                 <div>
                   <h3 className="font-extrabold text-slate-900 text-base sm:text-lg">
-                    Atur Hak Akses Email PAC / PR
+                    {editingAccount ? 'Ubah Email Whitelist PAC / PR' : 'Atur Hak Akses Email PAC / PR'}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Tentukan email Google resmi untuk PAC Kecamatan atau PR Kelurahan.
+                    {editingAccount
+                      ? 'Perbarui data email Google resmi, pengurus, atau peran unit ini.'
+                      : 'Tentukan email Google resmi untuk PAC Kecamatan atau PR Kelurahan.'}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 aria-label="Tutup modal pendaftaran email unit"
-                onClick={() => setIsAccountModalOpen(false)}
+                onClick={() => {
+                  setIsAccountModalOpen(false);
+                  setEditingAccount(null);
+                }}
                 className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -1615,7 +1960,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
             <form onSubmit={handleSaveAccount} className="space-y-4 text-xs sm:text-sm">
               <div>
                 <label htmlFor="unit-account-org" className="block font-bold text-slate-800 mb-1.5">
-                  Pilih Pimpinan (PC · 4 PAC · 34 PR Kelurahan)
+                  Pilih Pimpinan (PC · {hierarchyStats.pacCount} PAC · {hierarchyStats.prCount} PR Kelurahan)
                 </label>
                 <select
                   id="unit-account-org"
@@ -1637,14 +1982,14 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
                       </option>
                     ))}
                   </optgroup>
-                  <optgroup label="PAC Kecamatan (4 Unit)">
+                  <optgroup label={`PAC (${pacOrgs.length} Unit)`}>
                     {pacOrgs.map((org) => (
                       <option key={org.id} value={org.id}>
                         {org.name} ({org.code})
                       </option>
                     ))}
                   </optgroup>
-                  <optgroup label="PR Kelurahan (34 Unit)">
+                  <optgroup label={`PR Kelurahan (${prOrgs.length} Unit)`}>
                     {prOrgs.map((org) => (
                       <option key={org.id} value={org.id}>
                         {org.name} — Kec. {org.region}
@@ -1754,7 +2099,10 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setIsAccountModalOpen(false)}
+                  onClick={() => {
+                    setIsAccountModalOpen(false);
+                    setEditingAccount(null);
+                  }}
                   className="px-5 py-2.5 text-slate-600 hover:bg-slate-100 rounded-xl font-bold transition-colors cursor-pointer"
                 >
                   Batal
@@ -1765,7 +2113,13 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
                   className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold cursor-pointer disabled:opacity-50 shadow-md"
                 >
                   <Send className="w-4 h-4 text-amber-300" />
-                  <span>{isProcessing ? 'Menyimpan...' : 'Simpan & Daftarkan Email Unit'}</span>
+                  <span>
+                    {isProcessing
+                      ? 'Menyimpan...'
+                      : editingAccount
+                      ? 'Simpan Perubahan Email Unit'
+                      : 'Simpan & Daftarkan Email Unit'}
+                  </span>
                 </button>
               </div>
             </form>

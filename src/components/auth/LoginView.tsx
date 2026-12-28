@@ -40,7 +40,7 @@ export const LoginView: React.FC = () => {
         </div>
 
         <span className="hidden sm:inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-emerald-900/70 border border-emerald-700/60 text-xs font-semibold text-emerald-100 whitespace-nowrap shrink-0">
-          Terintegrasi 4 PAC &amp; 34 Ranting Kelurahan
+          Terintegrasi 5 PAC &amp; 34 Ranting Kelurahan
         </span>
       </header>
 
@@ -108,7 +108,7 @@ export const LoginView: React.FC = () => {
               Sistem Keamanan Terverifikasi
             </p>
             <p className="text-[11px] text-emerald-900">
-              Dikhususkan bagi pengurus PC GP ANSOR Kota Pasuruan, 4 PAC (Bugul Kidul, Gadingrejo, Panggungrejo, Purworejo), dan 34 Pimpinan Ranting Kelurahan.
+              Dikhususkan bagi pengurus PC GP ANSOR Kota Pasuruan, 5 PAC (Panggungrejo, Gadingrejo, Purworejo, Bugul Kidul, Bangilan), dan 34 Pimpinan Ranting Kelurahan.
             </p>
           </div>
         </div>
@@ -120,8 +120,8 @@ export const LoginView: React.FC = () => {
             <p className="text-[10px] font-semibold text-slate-600">PC Kota</p>
           </div>
           <div className="p-2 rounded-xl bg-slate-50">
-            <p className="font-black text-base text-emerald-900 tabular-nums">4</p>
-            <p className="text-[10px] font-semibold text-slate-600">PAC Kec.</p>
+            <p className="font-black text-base text-emerald-900 tabular-nums">5</p>
+            <p className="text-[10px] font-semibold text-slate-600">PAC</p>
           </div>
           <div className="p-2 rounded-xl bg-slate-50">
             <p className="font-black text-base text-emerald-900 tabular-nums">34</p>

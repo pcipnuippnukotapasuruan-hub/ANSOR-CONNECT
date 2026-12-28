@@ -650,7 +650,7 @@ export const SmartLetterModule: React.FC<SmartLetterModuleProps> = ({
           <p className="text-xs text-slate-500 mt-1">
             Unit aktif:{' '}
             <strong className="text-emerald-800">{activeOrg.name}</strong> ({activeOrg.type}) ·
-            Kirim, terima, dan disposisi surat antar PC, 4 PAC, dan 34 PR dengan AI OCR.
+            Kirim, terima, dan disposisi surat antar PC, 5 PAC, dan 34 PR dengan AI OCR.
           </p>
         </div>
 

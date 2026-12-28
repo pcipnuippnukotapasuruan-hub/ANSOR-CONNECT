@@ -74,16 +74,16 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="bg-transparent font-bold text-emerald-900 focus:outline-none cursor-pointer max-w-[180px] sm:max-w-[260px] truncate"
             >
               <option value={ROOT_ORG_ID}>
-                PC GP ANSOR Kota Pasuruan (4 PAC &amp; 34 PR)
+                PC GP ANSOR Kota Pasuruan ({pacOrgs.length} PAC &amp; {prOrgs.length} PR)
               </option>
-              <optgroup label="Pimpinan Anak Cabang (4 PAC Kecamatan)">
+              <optgroup label={`Pimpinan Anak Cabang (${pacOrgs.length} PAC)`}>
                 {pacOrgs.map((pac) => (
                   <option key={pac.id} value={pac.id}>
                     {pac.name} ({pac.code})
                   </option>
                 ))}
               </optgroup>
-              <optgroup label="Pimpinan Ranting (34 PR Kelurahan)">
+              <optgroup label={`Pimpinan Ranting (${prOrgs.length} PR Kelurahan)`}>
                 {prOrgs.map((pr) => (
                   <option key={pr.id} value={pr.id}>
                     {pr.name} — Kec. {pr.region}
@@ -103,7 +103,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Center Status Summary */}
       <div className="hidden xl:flex items-center gap-2 text-xs font-medium text-slate-600 shrink-0">
         <span className="inline-flex items-center px-3 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">
-          Kota Pasuruan: 1 PC · 4 PAC · 34 PR
+          Kota Pasuruan: 1 PC · {pacOrgs.length} PAC · {prOrgs.length} PR
         </span>
       </div>
 

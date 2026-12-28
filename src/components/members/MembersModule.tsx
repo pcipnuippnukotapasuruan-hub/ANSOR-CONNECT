@@ -16,6 +16,8 @@ import {
   X,
   Camera,
   ScanLine,
+  FileSpreadsheet,
+  FileText,
 } from 'lucide-react';
 import {
   Member,
@@ -54,6 +56,12 @@ import {
   isBanserMember,
   isRecordInOrgScope,
 } from '../../lib/orgUtils.ts';
+import {
+  buildMemberCsvString,
+  buildMemberExportFilename,
+  exportMembersToExcel,
+  exportMembersToPdf,
+} from '../../lib/memberExport.ts';
 import { DigitalKtaModal } from './DigitalKtaModal.tsx';
 import { KtaQrVerifierModal } from './KtaQrVerifierModal.tsx';
 
@@ -420,26 +428,77 @@ export const MembersModule: React.FC<MembersModuleProps> = ({ members, onRefresh
     }
   };
 
+  const activeExportScopeLabel = useMemo(() => {
+    if (isPcAdmin && activeOrgId === ROOT_ORG_ID) {
+      if (filterUnit !== 'all') {
+        const selected = orgsSource.find((o) => o.id === filterUnit);
+        if (selected) return selected.name;
+      }
+      return 'PC GP ANSOR Kota Pasuruan';
+    }
+    return orgsSource.find((o) => o.id === activeOrgId)?.name || 'PC GP ANSOR Kota Pasuruan';
+  }, [activeOrgId, filterUnit, isPcAdmin, orgsSource]);
+
+  const activeFilterSummary = useMemo(() => {
+    const parts: string[] = [];
+    if (filterCategory !== 'ALL') parts.push(`Kategori: ${filterCategory}`);
+    if (filterBanserSatuan !== 'all') parts.push(`Satuan: ${filterBanserSatuan}`);
+    if (filterCadre !== 'all') parts.push(`Kaderisasi: ${filterCadre}`);
+    if (filterStatus !== 'all') parts.push(`Status: ${filterStatus}`);
+    if (searchTerm.trim()) parts.push(`Pencarian: "${searchTerm.trim()}"`);
+    return parts.length > 0 ? parts.join(' | ') : 'Semua data dalam cakupan pimpinan';
+  }, [filterBanserSatuan, filterCadre, filterCategory, filterStatus, searchTerm]);
+
   const handleExportCSV = () => {
-    const headers = [
-      'Kategori,Nomor KTA,NBA Banser,Nama Lengkap,Satuan Banser,Jabatan Komando,Tingkatan Satuan,Golongan Darah,Ukuran Seragam,Status Siaga,Jenis Kelamin,Pendidikan,Asal Kampus/Pesantren,Jabatan,Jenjang Kaderisasi,Unit Pimpinan,WhatsApp,Status',
-    ];
-    const rows = filteredMembers.map((m) => {
-      const cat = getEffectiveMemberCategory(m);
-      return `"${cat}","${m.memberNo || ''}","${m.banserNba || ''}","${m.fullName}","${m.banserSatuan || ''}","${m.banserRank || ''}","${m.banserUnitLevel || ''}","${m.bloodType || ''}","${m.uniformSize || ''}","${m.banserStatus || ''}","${m.gender}","${m.education}","${m.schoolCampus}","${m.roleTitle}","${m.cadreLevel}","${m.organizationName}","${m.whatsapp}","${m.status}"`;
-    });
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers, ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
+    if (filteredMembers.length === 0) {
+      showToast('Tidak ada data anggota untuk diekspor ke CSV.', 'warning');
+      return;
+    }
+    const csvContent = buildMemberCsvString(filteredMembers);
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute(
-      'download',
-      `Database_Kader_Ansor_Banser_Kota_Pasuruan_${new Date().toISOString().slice(0, 10)}.csv`
-    );
+    link.setAttribute('href', url);
+    link.setAttribute('download', buildMemberExportFilename(activeExportScopeLabel, 'csv'));
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    showToast('Berkas CSV data kader & Banser berhasil diunduh.', 'info');
+    URL.revokeObjectURL(url);
+    showToast(`Berkas CSV (${filteredMembers.length} kader) berhasil diunduh.`, 'success');
+  };
+
+  const handleExportExcel = () => {
+    if (filteredMembers.length === 0) {
+      showToast('Tidak ada data anggota untuk diekspor ke Excel.', 'warning');
+      return;
+    }
+    try {
+      exportMembersToExcel(filteredMembers, {
+        scopeLabel: activeExportScopeLabel,
+        filterSummary: activeFilterSummary,
+      });
+      showToast(`Berkas Excel (.xlsx) berisi ${filteredMembers.length} kader berhasil diunduh.`, 'success');
+    } catch (err) {
+      console.error('Export Excel error:', err);
+      showToast('Gagal mengekspor data anggota ke Excel. Silakan coba lagi.', 'error');
+    }
+  };
+
+  const handleExportPDF = () => {
+    if (filteredMembers.length === 0) {
+      showToast('Tidak ada data anggota untuk diekspor ke PDF.', 'warning');
+      return;
+    }
+    try {
+      exportMembersToPdf(filteredMembers, {
+        scopeLabel: activeExportScopeLabel,
+        filterSummary: activeFilterSummary,
+      });
+      showToast(`Laporan PDF berisi ${filteredMembers.length} kader berhasil diunduh.`, 'success');
+    } catch (err) {
+      console.error('Export PDF error:', err);
+      showToast('Gagal mengekspor data anggota ke PDF. Silakan coba lagi.', 'error');
+    }
   };
 
   return (
@@ -454,7 +513,7 @@ export const MembersModule: React.FC<MembersModuleProps> = ({ members, onRefresh
             </h1>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Pendataan terpadu kader GP Ansor dan personel Banser tingkat PC, 4 PAC Kecamatan, dan 34 PR Kelurahan Kota Pasuruan.
+            Pendataan terpadu kader GP Ansor dan personel Banser tingkat PC, 5 PAC, dan 34 PR Kelurahan Kota Pasuruan.
           </p>
         </div>
 
@@ -473,17 +532,38 @@ export const MembersModule: React.FC<MembersModuleProps> = ({ members, onRefresh
 
           <button
             type="button"
+            onClick={handleExportExcel}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            title="Unduh data kader dalam format Microsoft Excel (.xlsx)"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+            <span>Ekspor Excel</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportPDF}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-800 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            title="Unduh laporan data kader dalam format PDF (.pdf)"
+          >
+            <FileText className="w-4 h-4 text-rose-700" />
+            <span>Ekspor PDF</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleExportCSV}
             className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            title="Unduh data kader dalam format CSV"
           >
-            <Download className="w-4 h-4 text-emerald-700" />
-            <span>Ekspor CSV</span>
+            <Download className="w-4 h-4 text-slate-600" />
+            <span>CSV</span>
           </button>
 
           <button
             type="button"
             onClick={() => handleOpenAdd('Banser')}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 text-xs font-bold shadow-xs transition-colors cursor-pointer"
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
           >
             <Shield className="w-4 h-4 text-amber-400" />
             <span>Tambah Anggota Banser</span>
@@ -492,7 +572,7 @@ export const MembersModule: React.FC<MembersModuleProps> = ({ members, onRefresh
           <button
             type="button"
             onClick={() => handleOpenAdd('Ansor')}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-4 h-4 text-amber-300" />
             <span>Tambah Kader Ansor</span>

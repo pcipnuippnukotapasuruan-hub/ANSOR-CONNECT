@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   User as FirebaseUser,
   signInWithPopup,
@@ -33,7 +33,6 @@ import {
   ROOT_ORG_ID,
 } from '../data/organizationsData.ts';
 import {
-  generateDefaultBranchAccounts,
   stripUndefined,
   approveUserRegistration as apiApproveUser,
   rejectUserRegistration as apiRejectUser,
@@ -96,22 +95,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState<boolean>(true);
   const [activeOrgId, setActiveOrgIdState] = useState<string>(ROOT_ORG_ID);
   const [overrideRole, setOverrideRole] = useState<UserRole | null>(null);
-  const [branchAccounts, setBranchAccounts] = useState<BranchAccount[]>(generateDefaultBranchAccounts());
+  const [branchAccounts, setBranchAccounts] = useState<BranchAccount[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [organizations, setOrganizations] = useState<Organization[]>(INITIAL_ORGANIZATIONS);
   const [korwils, setKorwils] = useState<KorwilInfo[]>(DEFAULT_WILAYAH_LIST);
-
-  const branchAccountsRef = useRef<BranchAccount[]>(branchAccounts);
-  useEffect(() => {
-    branchAccountsRef.current = branchAccounts;
-  }, [branchAccounts]);
 
   // Authenticated-only Firestore listeners for organizations and korwils
   useEffect(() => {
     if (!currentUser) {
       setOrganizations(INITIAL_ORGANIZATIONS);
       setKorwils(DEFAULT_WILAYAH_LIST);
-      setBranchAccounts(generateDefaultBranchAccounts());
+      setBranchAccounts([]);
       setAllUsers([]);
       return;
     }
@@ -173,12 +167,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const unsubBranchAccounts = onSnapshot(
       branchQuery,
       (snap) => {
-        if (!snap.empty) {
-          const accounts = snap.docs.map((d) => ({ id: d.id, ...d.data() } as BranchAccount));
-          setBranchAccounts(accounts);
-        } else if (isProfileApprovedScope) {
-          setBranchAccounts(generateDefaultBranchAccounts());
-        }
+        const accounts = snap.docs.map((d) => ({ id: d.id, ...d.data() } as BranchAccount));
+        setBranchAccounts(accounts);
       },
       (err) => console.warn('Realtime branchAccounts listener:', err)
     );
@@ -253,13 +243,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 matchingBranchAcc = liveAcc;
               }
             } catch {
-              // Fallback cleanly to local branch accounts list
+              // No live whitelist match available
             }
-          }
-          if (!matchingBranchAcc) {
-            matchingBranchAcc = branchAccountsRef.current.find(
-              (acc) => acc.email.toLowerCase() === userEmail && acc.status === 'approved'
-            );
           }
 
           if (!userDocSnap.exists()) {
