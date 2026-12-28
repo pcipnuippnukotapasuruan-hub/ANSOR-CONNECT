@@ -13,6 +13,7 @@ import {
 import { db, auth } from './firebase.ts';
 import { buildValidatedLetterPayload, isBroadcastDestination, MAX_FIRESTORE_FILE_URL_LENGTH } from './letterUtils.ts';
 import { handleFirestoreError, OperationType } from './firestoreErrors.ts';
+import { buildReassignedPrPatch } from './orgUtils.ts';
 import {
   Member,
   Alumni,
@@ -1146,6 +1147,53 @@ export async function saveOrganization(org: Organization, userEmail: string): Pr
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `organizations/${org.id}`);
+    throw err;
+  }
+}
+
+export async function assignPrsToPac(
+  prIds: string[],
+  targetPac: Organization,
+  allOrganizations: Organization[],
+  userEmail: string
+): Promise<number> {
+  const uniqueIds = Array.from(new Set(prIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return 0;
+
+  try {
+    let updatedCount = 0;
+    const chunkSize = 400;
+    for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+      const chunk = uniqueIds.slice(i, i + chunkSize);
+      const batch = writeBatch(db);
+      let chunkCount = 0;
+      for (const prId of chunk) {
+        const pr = allOrganizations.find((o) => o.id === prId && o.type === 'PR');
+        if (!pr) continue;
+        batch.update(doc(db, 'organizations', pr.id), buildReassignedPrPatch(pr, targetPac));
+        chunkCount += 1;
+        updatedCount += 1;
+      }
+      if (chunkCount > 0) {
+        await batch.commit();
+      }
+    }
+
+    if (updatedCount > 0) {
+      await recordAuditLog({
+        userId: auth.currentUser?.uid || 'super-admin',
+        userEmail,
+        action: 'ASSIGN_PR_TO_PAC',
+        entityType: 'ORGANIZATION',
+        entityId: targetPac.id,
+        organizationId: targetPac.id,
+        details: `Memindahkan ${updatedCount} PR ke bawah naungan ${targetPac.name} (${targetPac.region}): ${uniqueIds.join(', ')}`,
+      });
+    }
+
+    return updatedCount;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `organizations`);
     throw err;
   }
 }

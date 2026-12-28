@@ -16,6 +16,7 @@ import {
   X,
   MapPin,
   Edit3,
+  GitBranch,
 } from 'lucide-react';
 import { LETTER_INDEX_STANDARDS, ROOT_ORG_ID } from '../../data/organizationsData.ts';
 import {
@@ -24,10 +25,19 @@ import {
   saveBranchAccount,
   deleteBranchAccount,
   deleteAllBranchAccounts,
+  assignPrsToPac,
 } from '../../lib/dataService.ts';
 import { BranchBackupRestoreCard } from '../common/BranchBackupRestoreCard.tsx';
+import { PacPrAssignmentPanel } from '../common/PacPrAssignmentPanel.tsx';
 import { exportFullWebsiteData } from '../../lib/backupService.ts';
-import { countMembersByOrganization, formatOrgLevelLabel, getOrganizationHierarchyStats } from '../../lib/orgUtils.ts';
+import {
+  buildReassignedPrPatch,
+  countMembersByOrganization,
+  formatOrgLevelLabel,
+  getOrganizationHierarchyStats,
+  getPrsForPac,
+  resolvePrParentPac,
+} from '../../lib/orgUtils.ts';
 import { UserRole, BranchAccount, Organization, KorwilInfo, Member, OrgType } from '../../types/index.ts';
 
 interface SettingsModuleProps {
@@ -89,6 +99,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
   const [editingKorwil, setEditingKorwil] = useState<KorwilInfo | null>(null);
   const [korwilOldName, setKorwilOldName] = useState<string>('');
   const [isAddKorwilModalOpen, setIsAddKorwilModalOpen] = useState(false);
+  const [managingPacId, setManagingPacId] = useState<string | null>(null);
   const [newKorwilForm, setNewKorwilForm] = useState<KorwilInfo>({
     id: '',
     name: '',
@@ -238,8 +249,15 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
     if (!editingOrg) return;
     setIsSuperProcessing(true);
     try {
-      await saveOrg(editingOrg);
-      const msg = `Data ${editingOrg.name} berhasil diperbarui.`;
+      let orgPayload = editingOrg;
+      if (editingOrg.type === 'PR' && editingOrg.parentOrgId) {
+        const targetPac = pacList.find((p) => p.id === editingOrg.parentOrgId);
+        if (targetPac) {
+          orgPayload = { ...editingOrg, ...buildReassignedPrPatch(editingOrg, targetPac) };
+        }
+      }
+      await saveOrg(orgPayload);
+      const msg = `Data ${orgPayload.name} berhasil diperbarui.`;
       setSuperStatus(msg);
       setEditingOrg(null);
       showToast(msg, 'success');
@@ -539,7 +557,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
                 <thead>
                   <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider text-[11px]">
                     <th className="py-3 px-4">Kode &amp; Nama Pimpinan</th>
-                    <th className="py-3 px-4">Tingkat &amp; Kecamatan</th>
+                    <th className="py-3 px-4">Tingkat &amp; Induk PAC</th>
                     <th className="py-3 px-4">Ketua &amp; Sekretaris</th>
                     <th className="py-3 px-4">Masa Khidmat</th>
                     <th className="py-3 px-4">Kader</th>
@@ -549,6 +567,8 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
                 <tbody className="divide-y divide-slate-100">
                   {filteredOrgs.map((org) => {
                     const displayCount = liveMemberCountsByOrg[org.id] || 0;
+                    const parentPac = org.type === 'PR' ? resolvePrParentPac(org, allOrganizations) : null;
+                    const childPrCount = org.type === 'PAC' ? getPrsForPac(org.id, allOrganizations).length : 0;
                     return (
                       <tr key={org.id} className="hover:bg-slate-50/70">
                         <td className="py-3 px-4">
@@ -562,15 +582,55 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
                             </div>
                           </div>
                         </td>
-                        <td className="py-3 px-4">
-                          <p className="font-semibold text-slate-800">{org.cityKabupaten}</p>
-                          <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                            {formatOrgLevelLabel(org.type)} • {org.region}
-                          </span>
+                        <td className="py-3 px-4 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                              {formatOrgLevelLabel(org.type)} • {org.region}
+                            </span>
+                            {org.type === 'PAC' && (
+                              <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">
+                                {childPrCount} PR
+                              </span>
+                            )}
+                          </div>
+                          {org.type === 'PR' && isSuperAdmin ? (
+                            <select
+                              aria-label={`Induk PAC untuk ${org.name}`}
+                              disabled={isSuperProcessing}
+                              value={parentPac?.id || ''}
+                              onChange={async (e) => {
+                                const targetPac = pacList.find((p) => p.id === e.target.value);
+                                if (!targetPac || targetPac.id === parentPac?.id) return;
+                                setIsSuperProcessing(true);
+                                try {
+                                  await assignPrsToPac([org.id], targetPac, allOrganizations, adminEmail);
+                                  showToast(`${org.name} dipindahkan ke ${targetPac.name}.`, 'success');
+                                } catch (err: any) {
+                                  showToast('Gagal memindahkan PR: ' + (err?.message || err), 'error');
+                                } finally {
+                                  setIsSuperProcessing(false);
+                                }
+                              }}
+                              className="block w-full max-w-[220px] px-2 py-1 text-[11px] font-semibold border border-slate-300 rounded-lg bg-white text-slate-800 cursor-pointer"
+                            >
+                              {!parentPac && <option value="">-- Pilih PAC --</option>}
+                              {pacList.map((pac) => (
+                                <option key={pac.id} value={pac.id}>
+                                  Induk: {pac.name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : org.type === 'PR' ? (
+                            <p className="text-[10px] text-slate-500">
+                              Induk: {parentPac?.name || 'Belum diatur'}
+                            </p>
+                          ) : (
+                            <p className="text-[10px] text-slate-500">{org.cityKabupaten}</p>
+                          )}
                         </td>
                         <td className="py-3 px-4">
-                          <p className="font-semibold text-slate-800">Ketua: {org.chairman}</p>
-                          <p className="text-[10px] text-slate-500">Sekretaris: {org.secretary}</p>
+                          <p className="font-semibold text-slate-800">Ketua: {org.chairman || '-'}</p>
+                          <p className="text-[10px] text-slate-500">Sekretaris: {org.secretary || '-'}</p>
                         </td>
                         <td className="py-3 px-4 font-medium text-slate-700">{org.period}</td>
                         <td className="py-3 px-4 font-bold text-slate-900">
@@ -578,6 +638,15 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
                         </td>
                         <td className="py-3 px-4 text-right">
                           <div className="flex items-center justify-end gap-1.5">
+                            {isSuperAdmin && org.type === 'PAC' && (
+                              <button
+                                type="button"
+                                onClick={() => setManagingPacId(org.id)}
+                                className="px-2.5 py-1 text-xs font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 rounded-lg cursor-pointer whitespace-nowrap"
+                              >
+                                Atur PR
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => setEditingOrg(org)}
@@ -636,12 +705,21 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {allKorwils.map((k) => {
-              const assignedUnits = allOrganizations.filter(
-                (o) => o.region?.toLowerCase() === k.name.toLowerCase()
+              const matchedPac = pacList.find(
+                (p) => p.region.trim().toLowerCase() === k.name.trim().toLowerCase()
               );
-              const assignedPrs = assignedUnits.filter((o) => o.type === 'PR');
+              const assignedPrs = matchedPac
+                ? getPrsForPac(matchedPac.id, allOrganizations)
+                : allOrganizations.filter(
+                    (o) =>
+                      o.type === 'PR' &&
+                      o.region?.toLowerCase() === k.name.toLowerCase() &&
+                      !resolvePrParentPac(o, allOrganizations)
+                  );
+              const assignedUnitIds = new Set<string>(assignedPrs.map((p) => p.id));
+              if (matchedPac) assignedUnitIds.add(matchedPac.id);
               const totalRealMembers = members.filter((m) =>
-                assignedUnits.some((b) => b.id === m.organizationId)
+                assignedUnitIds.has(m.organizationId)
               ).length;
 
               return (
@@ -651,7 +729,9 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
                       <span className="px-2.5 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800 uppercase">
                         Kec. {k.name}
                       </span>
-                      <h4 className="font-bold text-slate-900 text-base mt-2">PAC GP ANSOR {k.name}</h4>
+                      <h4 className="font-bold text-slate-900 text-base mt-2">
+                        {matchedPac?.name || `PAC GP ANSOR ${k.name}`}
+                      </h4>
                       {k.description && <p className="text-xs text-slate-600 mt-1">{k.description}</p>}
                     </div>
                     {isSuperAdmin && (
@@ -693,12 +773,29 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
                   </div>
 
                   <div className="flex flex-wrap gap-1.5">
-                    {assignedPrs.map((b) => (
-                      <span key={b.id} className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-700">
-                        {b.name.replace('PR GP ANSOR ', '')}
+                    {assignedPrs.length === 0 ? (
+                      <span className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg font-medium">
+                        Belum ada PR terhubung — klik Kelola PR untuk memindahkan atau menambahkan PR.
                       </span>
-                    ))}
+                    ) : (
+                      assignedPrs.map((b) => (
+                        <span key={b.id} className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-700">
+                          {b.name.replace('PR GP ANSOR ', '')}
+                        </span>
+                      ))
+                    )}
                   </div>
+
+                  {isSuperAdmin && matchedPac && (
+                    <button
+                      type="button"
+                      onClick={() => setManagingPacId(matchedPac.id)}
+                      className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold cursor-pointer transition-colors"
+                    >
+                      <GitBranch className="w-3.5 h-3.5 text-amber-300" />
+                      <span>Kelola PR di {matchedPac.name}</span>
+                    </button>
+                  )}
                 </div>
               );
             })}
@@ -1187,12 +1284,51 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
                   />
                 </div>
               </div>
+              {editingOrg.type === 'PR' && (
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Induk PAC (Tentukan PR Masuk PAC Mana) *
+                  </label>
+                  <select
+                    value={resolvePrParentPac(editingOrg, allOrganizations)?.id || ''}
+                    onChange={(e) => {
+                      const targetPac = pacList.find((p) => p.id === e.target.value);
+                      if (targetPac) {
+                        setEditingOrg({
+                          ...editingOrg,
+                          ...buildReassignedPrPatch(editingOrg, targetPac),
+                        });
+                      }
+                    }}
+                    className="w-full px-3 py-2 border border-emerald-300 rounded-xl bg-emerald-50/40 font-semibold text-slate-900"
+                  >
+                    {pacList.map((pac) => (
+                      <option key={pac.id} value={pac.id}>
+                        {pac.name} (Kec. {pac.region})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Kecamatan</label>
                   <select
                     value={editingOrg.region}
-                    onChange={(e) => setEditingOrg({ ...editingOrg, region: e.target.value })}
+                    onChange={(e) => {
+                      const nextRegion = e.target.value;
+                      if (editingOrg.type === 'PR') {
+                        const matchingPac = pacList.find((p) => p.region === nextRegion);
+                        if (matchingPac) {
+                          setEditingOrg({
+                            ...editingOrg,
+                            ...buildReassignedPrPatch(editingOrg, matchingPac),
+                          });
+                          return;
+                        }
+                      }
+                      setEditingOrg({ ...editingOrg, region: nextRegion });
+                    }}
                     className="w-full px-3 py-2 border rounded-xl bg-white"
                   >
                     <option value="Kota Pasuruan">Kota Pasuruan</option>
@@ -1271,6 +1407,44 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
         </div>
       )}
 
+      {/* Modal Kelola & Petakan PR ke PAC */}
+      {managingPacId && (
+        <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-5xl w-full p-5 sm:p-7 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-900 flex items-center justify-center">
+                  <GitBranch className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-slate-900 text-sm sm:text-base">
+                    Kelola &amp; Petakan PR ke PAC Kecamatan
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Tentukan PR kelurahan yang masuk ke PAC Bangilan maupun PAC lainnya.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup modal kelola PR per PAC"
+                onClick={() => setManagingPacId(null)}
+                className="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <PacPrAssignmentPanel
+              allOrganizations={allOrganizations}
+              adminEmail={adminEmail}
+              initialPacId={managingPacId}
+              members={members}
+              compactHeader
+            />
+          </div>
+        </div>
+      )}
+
       {/* Modal Tambah Unit */}
       {isAddOrgModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
@@ -1305,7 +1479,15 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ members = [] }) 
                   <label className="block font-semibold text-slate-700 mb-1">Induk Organisasi</label>
                   <select
                     value={newOrgForm.parentOrgId || ROOT_ORG_ID}
-                    onChange={(e) => setNewOrgForm({ ...newOrgForm, parentOrgId: e.target.value })}
+                    onChange={(e) => {
+                      const nextParentId = e.target.value;
+                      const chosenPac = pacList.find((p) => p.id === nextParentId);
+                      setNewOrgForm({
+                        ...newOrgForm,
+                        parentOrgId: nextParentId,
+                        region: chosenPac ? chosenPac.region : newOrgForm.region,
+                      });
+                    }}
                     className="w-full px-3 py-2 border rounded-xl bg-white"
                   >
                     <option value={ROOT_ORG_ID}>PC GP ANSOR Kota Pasuruan</option>

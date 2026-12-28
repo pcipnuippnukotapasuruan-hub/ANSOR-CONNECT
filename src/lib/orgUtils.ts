@@ -84,9 +84,71 @@ export function formatOrgLevelLabel(level: OrgType): string {
 }
 
 /**
+ * Resolves the owning PAC for a PR organization.
+ * Strictly honors `pr.parentOrgId` when it matches an existing PAC (matching Firestore rules),
+ * falling back to matching `region` only when `parentOrgId` is missing or invalid.
+ */
+export function resolvePrParentPac(
+  pr: Pick<Organization, 'type' | 'parentOrgId' | 'region'>,
+  organizations: Organization[]
+): Organization | null {
+  if (pr.type !== 'PR') return null;
+  const pacOrgs = organizations.filter((o) => o.type === 'PAC');
+  if (pr.parentOrgId) {
+    const byId = pacOrgs.find((p) => p.id === pr.parentOrgId);
+    if (byId) return byId;
+  }
+  const normalizedRegion = (pr.region || '').trim().toLowerCase();
+  if (normalizedRegion) {
+    const byRegion = pacOrgs.find((p) => p.region.trim().toLowerCase() === normalizedRegion);
+    if (byRegion) return byRegion;
+  }
+  return null;
+}
+
+/**
+ * Returns all PR organizations currently assigned under the given PAC.
+ */
+export function getPrsForPac(
+  pacId: string,
+  organizations: Organization[]
+): Organization[] {
+  return organizations
+    .filter((org) => org.type === 'PR' && resolvePrParentPac(org, organizations)?.id === pacId)
+    .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+}
+
+/**
+ * Builds the canonical patch fields when moving a PR under a target PAC.
+ * Updates parentOrgId, region, and the Kec. clause inside cityKabupaten.
+ */
+export function buildReassignedPrPatch(
+  pr: Organization,
+  targetPac: Organization
+): Pick<Organization, 'parentOrgId' | 'region' | 'cityKabupaten' | 'updatedAt'> {
+  const cleanRegion = targetPac.region.trim();
+  const baseCity = pr.cityKabupaten || '';
+  let nextCityKabupaten = baseCity;
+  if (/Kec\.\s*[^,]+/i.test(baseCity)) {
+    nextCityKabupaten = baseCity.replace(/Kec\.\s*[^,]+/i, `Kec. ${cleanRegion}`);
+  } else {
+    const kelLabel = pr.name.replace(/^PR\s+(GP\s+ANSOR\s+)?/i, '').trim();
+    nextCityKabupaten = kelLabel
+      ? `Kel. ${kelLabel}, Kec. ${cleanRegion}, Kota Pasuruan`
+      : `Kec. ${cleanRegion}, Kota Pasuruan`;
+  }
+  return {
+    parentOrgId: targetPac.id,
+    region: cleanRegion,
+    cityKabupaten: nextCityKabupaten,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/**
  * Returns the set of organization IDs visible when operating under `activeOrgId`.
  * - PC Kota Pasuruan (`pc-kota-pasuruan`): sees all organizations (null = unrestricted).
- * - PAC (`pac-*`): sees itself AND all child PR (Kelurahan) units whose parentOrgId === activeOrgId.
+ * - PAC (`pac-*`): sees itself AND all child PR units resolved to this PAC.
  * - PR (`pr-*`): sees strictly itself.
  */
 export function getVisibleOrgIds(
@@ -101,7 +163,7 @@ export function getVisibleOrgIds(
   const allowed = new Set<string>([activeOrg.id]);
   if (activeOrg.type === 'PAC') {
     organizations.forEach((org) => {
-      if (org.parentOrgId === activeOrg.id || (org.type === 'PR' && org.region === activeOrg.region)) {
+      if (org.type === 'PR' && resolvePrParentPac(org, organizations)?.id === activeOrg.id) {
         allowed.add(org.id);
       }
     });
@@ -161,7 +223,9 @@ export function getOrganizationHierarchyStats(organizations: Organization[]): Hi
 
   const kecamatanBreakdown = kecamatanNames.map((kecamatan) => {
     const pac = pacOrgs.find((p) => p.region === kecamatan) || null;
-    const prs = prOrgs.filter((r) => r.region === kecamatan);
+    const prs = pac
+      ? getPrsForPac(pac.id, organizations)
+      : prOrgs.filter((r) => r.region === kecamatan && !resolvePrParentPac(r, organizations));
     return {
       kecamatan,
       pacId: pac?.id || null,

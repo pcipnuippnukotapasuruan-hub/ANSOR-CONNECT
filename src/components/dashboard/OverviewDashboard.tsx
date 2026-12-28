@@ -35,12 +35,15 @@ import {
   KorwilInfo,
 } from '../../types/index.ts';
 import {
+  buildReassignedPrPatch,
   computeMemberSummaryStats,
   countMembersByOrganization,
   filterOrganizationsByScope,
   formatOrgLevelLabel,
   getOrganizationHierarchyStats,
+  getPrsForPac,
   isRecordInOrgScope,
+  resolvePrParentPac,
 } from '../../lib/orgUtils.ts';
 import {
   getLetterDirectionForOrg,
@@ -220,8 +223,15 @@ export const OverviewDashboard: React.FC<DashboardProps> = ({
     if (!editingOrg) return;
     setIsProcessingOrg(true);
     try {
-      await saveOrg(editingOrg);
-      showToast(`Data ${editingOrg.name} berhasil disimpan ke Firestore.`, 'success');
+      let payload = editingOrg;
+      if (editingOrg.type === 'PR' && editingOrg.parentOrgId) {
+        const pac = orgsSource.find((o) => o.type === 'PAC' && o.id === editingOrg.parentOrgId);
+        if (pac) {
+          payload = { ...editingOrg, ...buildReassignedPrPatch(editingOrg, pac) };
+        }
+      }
+      await saveOrg(payload);
+      showToast(`Data ${payload.name} berhasil disimpan ke Firestore.`, 'success');
       setEditingOrg(null);
     } catch (err: any) {
       showToast('Gagal menyimpan unit pimpinan: ' + (err.message || err), 'error');
@@ -467,13 +477,23 @@ export const OverviewDashboard: React.FC<DashboardProps> = ({
 
               <div className="flex flex-wrap gap-2 text-xs">
                 {allKorwils.map((kw) => {
-                  const prCount = orgsSource.filter(
-                    (o) => o.type === 'PR' && o.region.toLowerCase() === kw.name.toLowerCase()
-                  ).length;
-                  const unitRealMembers = members.filter((m) => {
-                    const org = orgsSource.find((o) => o.id === m.organizationId);
-                    return org?.region?.toLowerCase() === kw.name.toLowerCase();
-                  }).length;
+                  const matchedPac = orgsSource.find(
+                    (o) =>
+                      o.type === 'PAC' &&
+                      o.region.trim().toLowerCase() === kw.name.trim().toLowerCase()
+                  );
+                  const assignedPrs = matchedPac
+                    ? getPrsForPac(matchedPac.id, orgsSource)
+                    : orgsSource.filter(
+                        (o) =>
+                          o.type === 'PR' &&
+                          o.region.toLowerCase() === kw.name.toLowerCase() &&
+                          !resolvePrParentPac(o, orgsSource)
+                      );
+                  const prCount = assignedPrs.length;
+                  const unitIds = new Set<string>(assignedPrs.map((p) => p.id));
+                  if (matchedPac) unitIds.add(matchedPac.id);
+                  const unitRealMembers = members.filter((m) => unitIds.has(m.organizationId)).length;
 
                   return (
                     <span
@@ -560,7 +580,10 @@ export const OverviewDashboard: React.FC<DashboardProps> = ({
                   </span>
                   <h4 className="font-bold text-slate-900 text-sm">{selectedUnit.name}</h4>
                   <span className="text-xs text-emerald-700 font-bold">
-                    • Kec. {selectedUnit.region}
+                    •{' '}
+                    {selectedUnit.type === 'PR'
+                      ? `Induk: ${resolvePrParentPac(selectedUnit, orgsSource)?.name || `Kec. ${selectedUnit.region}`}`
+                      : `Kec. ${selectedUnit.region} (${getPrsForPac(selectedUnit.id, orgsSource).length} PR)`}
                   </span>
                   <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-extrabold border border-emerald-300">
                     {members.filter((m) => m.organizationId === selectedUnit.id).length} Kader Riil Terdata
@@ -1061,12 +1084,58 @@ export const OverviewDashboard: React.FC<DashboardProps> = ({
                 </div>
               </div>
 
+              {editingOrg.type === 'PR' && (
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Induk PAC (Tentukan PR Masuk PAC Mana) *
+                  </label>
+                  <select
+                    value={resolvePrParentPac(editingOrg, orgsSource)?.id || ''}
+                    onChange={(e) => {
+                      const targetPac = orgsSource.find(
+                        (o) => o.type === 'PAC' && o.id === e.target.value
+                      );
+                      if (targetPac) {
+                        setEditingOrg({
+                          ...editingOrg,
+                          ...buildReassignedPrPatch(editingOrg, targetPac),
+                        });
+                      }
+                    }}
+                    className="w-full px-3 py-2 border border-emerald-300 rounded-xl bg-emerald-50/40 font-semibold text-slate-900"
+                  >
+                    {orgsSource
+                      .filter((o) => o.type === 'PAC')
+                      .map((pac) => (
+                        <option key={pac.id} value={pac.id}>
+                          {pac.name} (Kec. {pac.region})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Kecamatan</label>
                   <select
                     value={editingOrg.region}
-                    onChange={(e) => setEditingOrg({ ...editingOrg, region: e.target.value })}
+                    onChange={(e) => {
+                      const nextRegion = e.target.value;
+                      if (editingOrg.type === 'PR') {
+                        const matchedPac = orgsSource.find(
+                          (o) => o.type === 'PAC' && o.region === nextRegion
+                        );
+                        if (matchedPac) {
+                          setEditingOrg({
+                            ...editingOrg,
+                            ...buildReassignedPrPatch(editingOrg, matchedPac),
+                          });
+                          return;
+                        }
+                      }
+                      setEditingOrg({ ...editingOrg, region: nextRegion });
+                    }}
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
                   >
                     <option value="Kota Pasuruan">Kota Pasuruan</option>

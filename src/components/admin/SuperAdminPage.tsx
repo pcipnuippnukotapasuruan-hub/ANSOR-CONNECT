@@ -29,6 +29,7 @@ import {
   Upload,
   FileJson,
   Edit3,
+  GitBranch,
 } from 'lucide-react';
 import {
   purgeAllDemoData,
@@ -49,7 +50,10 @@ import {
   formatRoleLabel,
   formatOrgLevelLabel,
   getOrganizationHierarchyStats,
+  getPrsForPac,
+  resolvePrParentPac,
 } from '../../lib/orgUtils.ts';
+import { PacPrAssignmentPanel } from '../common/PacPrAssignmentPanel.tsx';
 import { ANSOR_LOGO_PATH, ROOT_ORG_ID } from '../../data/organizationsData.ts';
 import { BranchAccount, UserProfile, UserRole } from '../../types/index.ts';
 
@@ -76,7 +80,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
   const { showToast, confirmAction, promptAction } = useFeedback();
 
   const [activeTab, setActiveTab] = useState<
-    'user_approvals' | 'accounts' | 'approvals' | 'branch_view' | 'purge'
+    'user_approvals' | 'accounts' | 'approvals' | 'org_mapping' | 'branch_view' | 'purge'
   >('user_approvals');
 
   const [purgeSafetyPhrase, setPurgeSafetyPhrase] = useState('');
@@ -819,6 +823,19 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
 
           <button
             type="button"
+            onClick={() => setActiveTab('org_mapping')}
+            className={`px-5 py-3 rounded-2xl transition-all flex items-center gap-2.5 text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap ${
+              activeTab === 'org_mapping'
+                ? 'bg-emerald-800 text-white shadow-md'
+                : 'text-slate-700 hover:bg-slate-200/60'
+            }`}
+          >
+            <GitBranch className="w-4 h-4" />
+            <span>Kelola PR &amp; PAC</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab('branch_view')}
             className={`px-5 py-3 rounded-2xl transition-all flex items-center gap-2.5 text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap ${
               activeTab === 'branch_view'
@@ -1446,6 +1463,17 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
           </div>
         )}
 
+        {/* Tab: Kelola & Petakan PR ke PAC */}
+        {activeTab === 'org_mapping' && (
+          <div className="p-6 sm:p-8">
+            <PacPrAssignmentPanel
+              allOrganizations={allOrganizations}
+              adminEmail={adminEmail}
+              initialPacId="pac-bangilan"
+            />
+          </div>
+        )}
+
         {/* Tab 4: Tinjau Unit PAC / PR */}
         {activeTab === 'branch_view' && (
           <div className="p-6 sm:p-8 space-y-6">
@@ -1490,6 +1518,8 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {filteredUnits.map((org) => {
                 const isCurrent = activeOrgId === org.id;
+                const parentPac = org.type === 'PR' ? resolvePrParentPac(org, allOrganizations) : null;
+                const childPrCount = org.type === 'PAC' ? getPrsForPac(org.id, allOrganizations).length : 0;
                 return (
                   <div
                     key={org.id}
@@ -1516,7 +1546,11 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigateToDash
                         {org.name}
                       </h4>
                       <p className={`text-[11px] mt-0.5 ${isCurrent ? 'text-emerald-200' : 'text-slate-500'}`}>
-                        {org.region}
+                        {org.type === 'PAC'
+                          ? `Kec. ${org.region} · ${childPrCount} PR Terhubung`
+                          : org.type === 'PR'
+                          ? `Induk: ${parentPac?.name || 'Belum diatur'}`
+                          : org.region}
                       </p>
                     </div>
 

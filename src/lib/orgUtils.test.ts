@@ -216,3 +216,45 @@ test('INITIAL_ORGANIZATIONS has zero preset counters and countMembersByOrganizat
   const totalLive = Object.values(liveCounts).reduce((sum, n) => sum + n, 0);
   assert.equal(totalLive, SEED_MEMBERS.length);
 });
+
+test('Reassigning a PR to PAC Bangilan strictly updates parent ownership, visibility scope, and stats', async () => {
+  const { resolvePrParentPac, getPrsForPac, buildReassignedPrPatch } = await import('./orgUtils');
+
+  const prBangilan = INITIAL_ORGANIZATIONS.find((o) => o.id === 'pr-bangilan');
+  const pacBangilan = INITIAL_ORGANIZATIONS.find((o) => o.id === 'pac-bangilan');
+  assert.ok(prBangilan);
+  assert.ok(pacBangilan);
+
+  // Initially PR Bangilan sits under PAC Panggungrejo
+  assert.equal(resolvePrParentPac(prBangilan, INITIAL_ORGANIZATIONS)?.id, 'pac-panggungrejo');
+  assert.equal(getPrsForPac('pac-bangilan', INITIAL_ORGANIZATIONS).length, 0);
+
+  // Even if region alone is edited to Bangilan while parentOrgId is still Panggungrejo,
+  // parentOrgId remains canonical (matching Firestore security rules).
+  const mismatchedOrgs = INITIAL_ORGANIZATIONS.map((o) =>
+    o.id === 'pr-bangilan' ? { ...o, region: 'Bangilan' } : o
+  );
+  const mismatchedPr = mismatchedOrgs.find((o) => o.id === 'pr-bangilan')!;
+  assert.equal(resolvePrParentPac(mismatchedPr, mismatchedOrgs)?.id, 'pac-panggungrejo');
+  assert.equal(getVisibleOrgIds('pac-bangilan', mismatchedOrgs)?.has('pr-bangilan'), false);
+
+  // After canonical reassignment via buildReassignedPrPatch:
+  const patch = buildReassignedPrPatch(prBangilan, pacBangilan);
+  assert.equal(patch.parentOrgId, 'pac-bangilan');
+  assert.equal(patch.region, 'Bangilan');
+  assert.equal(patch.cityKabupaten, 'Kel. Bangilan, Kec. Bangilan, Kota Pasuruan');
+
+  const reassignedOrgs = INITIAL_ORGANIZATIONS.map((o) =>
+    o.id === 'pr-bangilan' ? { ...o, ...patch } : o
+  );
+  assert.equal(getPrsForPac('pac-bangilan', reassignedOrgs).length, 1);
+  assert.equal(getPrsForPac('pac-panggungrejo', reassignedOrgs).length, 12);
+  assert.equal(getVisibleOrgIds('pac-bangilan', reassignedOrgs)?.has('pr-bangilan'), true);
+  assert.equal(getVisibleOrgIds('pac-panggungrejo', reassignedOrgs)?.has('pr-bangilan'), false);
+
+  const statsAfter = getOrganizationHierarchyStats(reassignedOrgs);
+  const byKecAfter = Object.fromEntries(statsAfter.kecamatanBreakdown.map((b) => [b.kecamatan, b.prCount]));
+  assert.equal(byKecAfter['Bangilan'], 1);
+  assert.equal(byKecAfter['Panggungrejo'], 12);
+});
+
